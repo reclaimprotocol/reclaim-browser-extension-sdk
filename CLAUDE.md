@@ -296,7 +296,7 @@ either way — and a half-imported, half-copied chain is harder to keep in locks
 one `attestor-parity.test.js` can diff end to end. That test runs on 5.1.1 (it skipped on 5.0.5), so the
 copies are now checked against the real attestor on every `npm test` rather than trusted.
 
-### attestor-core is pinned to `5.1.3` exactly — do not bump it casually
+### attestor-core is pinned to `5.2.0` exactly — do not bump it casually
 
 `@reclaimprotocol/attestor-core` is pinned **without `^`**. Two independent regressions in the 5.0.x/5.1.x
 line make several versions unusable, and neither fails at install time:
@@ -310,7 +310,9 @@ line make several versions unusable, and neither fails at install time:
 | 5.1.0-dev.1  | yes                      | yes (but a prerelease)  |
 | 5.1.0        | **no — 404**             | n/a                     |
 | 5.1.1        | yes                      | yes                     |
-| **5.1.3** ✅ | yes                      | **yes**                 |
+| 5.1.3        | yes                      | yes                     |
+| 5.1.5        | yes                      | yes                     |
+| **5.2.0** ✅ | yes                      | **yes**                 |
 
 - 5.1.0 dropped `browser/resources/attestor-browser.min.mjs` from the tarball (unpacked size
   2.64 MB → 1.02 MB) while still declaring `exports["./browser"]`, which
@@ -333,7 +335,25 @@ line make several versions unusable, and neither fails at install time:
 the pinned version ships the bundle and that the bundle references `DEFAULT_ZK_ENGINE`. **Run `npm test`
 after any attestor bump** — that test turns both regressions from a runtime failure into a test failure.
 
-**What a bump has to be checked against**, beyond that test — all of it re-verified for 5.1.3:
+The current dependencies are pinned to attestor **5.2.0** and zk-symmetric-crypto **5.1.7**.
+The ZK release ships the public-input-binding fix from zk-symmetric-crypto PR #47 in
+`lib/stwo/s2circuits_bg.wasm`, but its download script still fetches an older resource commit.
+`install-assets.js` therefore always overwrites the consumer's downloaded Stwo WASM with the
+installed package's `lib/stwo/s2circuits_bg.wasm`. The downloaded web glue is compatible with
+this artifact. Do not remove the overwrite: simply bumping the dependencies leaves browsers
+on the old prover. Both prover and verifier need the updated proof format.
+
+5.2.0 moves the client to `@reclaimprotocol/tls` 0.2.0, which offers the X25519MLKEM768 hybrid
+post-quantum key exchange by default. The bigger ClientHello pushes the websocket init URL past the
+2048-byte limit of the AWS WAF in front of the production attestor, so 5.2.0 also sends the extra init
+messages after connecting instead of in the URL (attestor-core #134). The attestor also has to support it:
+the attestor must parse hybrid ServerHellos (attestor-core #133). **Do not ship this SDK against an
+attestor older than the #134 build**. Production has run `ghcr.io/reclaimprotocol/attestor-core:9ad33453`
+(the #134 merge, which contains #133) since 2026-12-04. 5.2.0 also drops `ip-cidr`, removing the
+vulnerable `ip-address` 7.x from the tree. Its `lib/types` are byte-identical to 5.1.5, and among the
+client `.d.ts` files only `client/utils/client-socket.d.ts` changed.
+
+**What a bump has to be checked against**, beyond that test — all of it re-verified for 5.2.0:
 
 - `exports["./browser"]` resolves and the bundle exports `createClaimOnAttestor`
   ([offscreen.js](src/offscreen/offscreen.js)); `exports["./external-rpc"]` exports
