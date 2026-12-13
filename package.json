@@ -78,8 +78,6 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-redux": "^8.1.2",
-    "react-router": "^6.15.0",
-    "react-router-dom": "^6.15.0",
     "redux": "^4.2.1",
     "redux-logger": "^3.0.6",
     "redux-thunk": "^2.4.2",
@@ -87,7 +85,6 @@
     "stream-browserify": "^3.0.0",
     "tailwindcss": "^3.3.3",
     "web-vitals": "^2.1.4",
-    "web3": "^4.10.0",
     "xpath": "^0.0.34"
   },
   "devDependencies": {
@@ -100,7 +97,6 @@
     "@types/node": "^20.4.10",
     "@types/react": "^18.0.26",
     "@types/react-dom": "^18.0.10",
-    "@types/react-router-dom": "^5.3.3",
     "@types/redux-logger": "^3.0.9",
     "@types/webextension-polyfill": "^0.10.7",
     "assert": "^2.1.0",
@@ -163,8 +159,8 @@
     "jsonpath": {
       "underscore": "^1.13.8"
     },
-    "cacache": {
-      "glob": "^14.0.6"
+    "ethers": {
+      "ws": "^8.23.0"
     }
   },
   "browser": {
