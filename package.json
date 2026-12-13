@@ -159,7 +159,13 @@
   "overrides": {
     "koffi": false,
     "re2": false,
-    "snarkjs": false
+    "snarkjs": false,
+    "jsonpath": {
+      "underscore": "^1.13.8"
+    },
+    "cacache": {
+      "glob": "^14.0.6"
+    }
   },
   "browser": {
     "fs": false,
