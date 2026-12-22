@@ -376,6 +376,37 @@ test("adapts Builder recipes without inventing request identities", () => {
   ]);
 });
 
+test("accepts script-only Builder recipes and rejects recipes with no mechanism", () => {
+  const recipe = {
+    providerId: "provider-1",
+    resolvedVersion: "1.0.0",
+    initialUrl: "https://provider.example.test/login",
+    requests: [],
+    jsUserScripts: "window.Reclaim.requestClaim({})",
+  };
+  const provider = builderRecipeToProviderData(
+    {
+      ...recipe,
+      allowedJsRequests: [
+        {
+          url: "https://provider.example.test/api/{{id}}",
+          method: "GET",
+          multiple: false,
+          required: true,
+        },
+      ],
+    },
+    0,
+  );
+
+  assert.deepEqual(provider.requestData, []);
+  assert.equal(provider.customInjection, "window.Reclaim.requestClaim({})");
+  assert.throws(
+    () => builderRecipeToProviderData(recipe, 0),
+    /must include at least one request or allowed JS request/,
+  );
+});
+
 test("substitutes dotted Builder context parameters as literal values", () => {
   const { pattern, allVars } = convertTemplateToRegex(
     "https://provider.example.test/users/{{context.userId}}",

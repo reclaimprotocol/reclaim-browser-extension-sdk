@@ -405,8 +405,15 @@ export function builderRecipeToProviderData(recipe, providerOrdinal) {
   const providerId = requiredString(recipe.providerId, "providerId");
   const resolvedVersion = requiredString(recipe.resolvedVersion, "resolvedVersion");
   const initialUrl = requiredString(recipe.initialUrl, "initialUrl");
-  if (!Array.isArray(recipe.requests) || recipe.requests.length === 0) {
-    throw new Error(`Builder recipe ${providerId} must include at least one request`);
+  // A provider may verify only through `Reclaim.requestClaim()` from its
+  // user script, so `allowedJsRequests` alone is a valid mechanism.
+  const requests = Array.isArray(recipe.requests) ? recipe.requests : [];
+  const hasJsRequests =
+    Array.isArray(recipe.allowedJsRequests) && recipe.allowedJsRequests.length > 0;
+  if (requests.length === 0 && !hasJsRequests) {
+    throw new Error(
+      `Builder recipe ${providerId} must include at least one request or allowed JS request`,
+    );
   }
 
   return {
@@ -421,7 +428,7 @@ export function builderRecipeToProviderData(recipe, providerOrdinal) {
       recipe.clientOptions?.extension && typeof recipe.clientOptions.extension === "object"
         ? recipe.clientOptions.extension
         : {},
-    requestData: recipe.requests.map((request, requestOrdinal) => {
+    requestData: requests.map((request, requestOrdinal) => {
       if (!request || typeof request !== "object" || Array.isArray(request)) {
         throw new Error(`Builder recipe ${providerId} request ${requestOrdinal} is invalid`);
       }
