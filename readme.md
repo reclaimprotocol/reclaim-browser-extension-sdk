@@ -132,8 +132,8 @@ Use `initBuilder(verificationUrl, options)` when an asynchronous entry point is
 more convenient. Both entry points reject URLs without an exact `api=2` query
 and require a non-empty `sessionId`. A session bound to a different
 Verification Client is rejected by Builder, so launch the extension only for a
-session created against the extension's registered URL. They accept an optional HTTPS `backendUrl` and bounded
-`claimantDetails`. If `claimantClientId` is omitted, the extension generates a
+session created against the extension's registered URL. They always use Builder's
+production origin and accept optional bounded `claimantDetails`. If `claimantClientId` is omitted, the extension generates a
 UUID and persists it in extension storage. The extension automatically adds
 viewport and display dimensions, orientation, and all User-Agent Client Hints
 the active tab permits it to read. A browser can omit or reduce high-entropy

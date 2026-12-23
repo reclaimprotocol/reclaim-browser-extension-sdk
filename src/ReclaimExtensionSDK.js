@@ -4,11 +4,7 @@ import initBackground from "./background/background";
 import { BACKEND_URL, API_ENDPOINTS, RECLAIM_SDK_ACTIONS } from "./utils/constants";
 import { LOG_CONFIG_STORAGE_KEY, DEFAULT_LOG_CONFIG } from "./utils/logger/constants";
 import { withClientSource, getClientSource } from "./utils/logger/client-source";
-import {
-  BROWSER_EXTENSION_VERIFICATION_CLIENT_ID,
-  BUILDER_BACKEND_URL,
-  parseVerificationUrl,
-} from "./utils/builder";
+import { BROWSER_EXTENSION_VERIFICATION_CLIENT_ID, parseVerificationUrl } from "./utils/builder";
 
 // Global verification queue to serialize extension sessions (background is single-session)
 const _verificationQueue = [];
@@ -179,7 +175,6 @@ class ReclaimExtensionProofRequest {
         // it supplies its own id rather than trusting the page for one.
         verificationClientId: BROWSER_EXTENSION_VERIFICATION_CLIENT_ID,
         claimantClientId: options.claimantClientId,
-        backendUrl: options.backendUrl || BUILDER_BACKEND_URL,
         claimantDetails: options.claimantDetails || {},
         diagnosticMode: verification.diagnosticMode,
       },

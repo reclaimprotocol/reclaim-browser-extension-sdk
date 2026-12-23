@@ -15,9 +15,6 @@ import {
   redactCredentials,
   requestClaimParametersCapturedEventData,
   sanitizeMessage,
-  shouldEmitBrowserReady,
-  shouldEmitPageReady,
-  shouldEmitRequestInterceptorReady,
 } from "./builder-event-redaction.js";
 
 test("redactCredentials redacts cookies, authorization headers, bearer tokens, and secrets", () => {
@@ -26,6 +23,21 @@ test("redactCredentials redacts cookies, authorization headers, bearer tokens, a
   assert.equal(redactCredentials("Bearer eyJhbGciOiJIUzI1NiJ9.test.sig"), "Bearer [REDACTED]");
   assert.equal(redactCredentials("api_key: sk-12345"), "api_key: [REDACTED]");
   assert.equal(redactCredentials("password: hunter2"), "password: [REDACTED]");
+});
+
+test("redactCredentials redacts JSON-quoted credential keys and values", () => {
+  assert.equal(
+    redactCredentials('{"password":"secret","user":"bob"}'),
+    '{"password":[REDACTED],"user":"bob"}',
+  );
+  assert.equal(redactCredentials('{"access_token": "a b c"}'), '{"access_token": [REDACTED]}');
+});
+
+test("sanitizeMessage redacts JSON-quoted personal data keys", () => {
+  assert.equal(
+    sanitizeMessage('{"email":"a@b.co","phone":"+91 999"}'),
+    '{"email":[REDACTED],"phone":[REDACTED]}',
+  );
 });
 
 test("redactCredentials redacts raw request/response bodies", () => {
@@ -57,6 +69,17 @@ test("providerScriptLogEventData normal mode sanitizes and truncates the message
 
   assert.equal(eventData.level, "info");
   assert.equal(eventData.message.length, MAX_NORMAL_MESSAGE_LENGTH);
+});
+
+test("providerScriptLogEventData sanitizes before truncating", () => {
+  const message = `${"x".repeat(MAX_NORMAL_MESSAGE_LENGTH - 10)} someone@example.com`;
+  const { message: reported } = providerScriptLogEventData({
+    level: "info",
+    message,
+    diagnosticMode: false,
+  });
+  assert.equal(reported.length, MAX_NORMAL_MESSAGE_LENGTH);
+  assert.ok(!reported.includes("someone"));
 });
 
 test("providerScriptLogEventData normal mode redacts personal data from the message", () => {
@@ -144,40 +167,6 @@ test("decideProviderScriptLogAction drops every call after the cap-reached notic
   assert.equal(
     decideProviderScriptLogAction(MAX_PROVIDER_SCRIPT_LOG_EVENTS_PER_SESSION + 500),
     ProviderScriptLogAction.DROP,
-  );
-});
-
-test("shouldEmitPageReady emits on the first page load for a provider", () => {
-  assert.equal(shouldEmitPageReady({ hasAlreadyEmittedPageReadyForProvider: false }), true);
-});
-
-test("shouldEmitPageReady does not emit again once the provider already reported one", () => {
-  assert.equal(shouldEmitPageReady({ hasAlreadyEmittedPageReadyForProvider: true }), false);
-});
-
-test("shouldEmitBrowserReady emits when the session has not reported one yet", () => {
-  assert.equal(shouldEmitBrowserReady({ hasAlreadyEmittedBrowserReadyForSession: false }), true);
-});
-
-test("shouldEmitBrowserReady does not emit again once the session already reported one", () => {
-  assert.equal(shouldEmitBrowserReady({ hasAlreadyEmittedBrowserReadyForSession: true }), false);
-});
-
-test("shouldEmitRequestInterceptorReady emits on the first load for a provider", () => {
-  assert.equal(
-    shouldEmitRequestInterceptorReady({
-      hasAlreadyEmittedRequestInterceptorReadyForProvider: false,
-    }),
-    true,
-  );
-});
-
-test("shouldEmitRequestInterceptorReady does not emit again once the provider already reported one", () => {
-  assert.equal(
-    shouldEmitRequestInterceptorReady({
-      hasAlreadyEmittedRequestInterceptorReadyForProvider: true,
-    }),
-    false,
   );
 });
 

@@ -34,6 +34,12 @@ const PII_KEYS =
   "|dob|date[_-]?of[_-]?birth|birth[_-]?date|aadhaar|aadhar|aadhaar[_-]?number|pan|pan[_-]?number|ssn" +
   "|passport(?:[_-]?number)?|account(?:[_-]?number)?|bank[_-]?account|ifsc|iban|card[_-]?number|cvv)";
 
+// A JSON-quoted key (`"password":"secret"`) has a closing quote between the
+// key and its separator, and a quoted value can hold spaces, so every
+// key/value alternative below allows both.
+const KEY_END = "[\"']?\\s*";
+const VALUE = "(?:\"[^\"]*\"|'[^']*'|\\S+)";
+
 // Credential tier only: cookies, authorization headers, bearer tokens, JWTs,
 // private keys, secrets/passwords/tokens/API keys, proof data, proofString,
 // and raw request/response bodies. Personal data (email, phone, and the
@@ -42,14 +48,14 @@ const PII_KEYS =
 const CREDENTIAL_PATTERN = new RegExp(
   "-----BEGIN[^-]*PRIVATE[^-]*KEY-----[\\s\\S]*?-----END[^-]*PRIVATE[^-]*KEY-----" +
     "|\\b(?:" +
-    "set-cookie\\s*[:=]\\s*[^\\n;,]+" +
-    "|(?<!set-)cookie\\s*[:=]\\s*[^\\n]+" +
-    "|authorization\\s*[:=]\\s*[^\\n\\r,}]+" +
+    `set-cookie${KEY_END}[:=]\\s*[^\\n;,]+` +
+    `|(?<!set-)cookie${KEY_END}[:=]\\s*[^\\n]+` +
+    `|authorization${KEY_END}[:=]\\s*[^\\n\\r,}]+` +
     "|bearer\\s+\\S+" +
     "|eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]+" +
-    `|${KEY_PREFIX}${SECRET_KEYS}\\s*[:=]\\s*\\S+` +
-    `|${KEY_PREFIX}proof(?:String)?\\s*[:=]\\s*\\S+` +
-    `|${KEY_PREFIX}(?:(?:request|response)[Bb]ody|payload|body)\\s*[:=]\\s*\\S+` +
+    `|${KEY_PREFIX}${SECRET_KEYS}${KEY_END}[:=]\\s*${VALUE}` +
+    `|${KEY_PREFIX}proof(?:String)?${KEY_END}[:=]\\s*${VALUE}` +
+    `|${KEY_PREFIX}(?:(?:request|response)[Bb]ody|payload|body)${KEY_END}[:=]\\s*${VALUE}` +
     ")",
   "gi",
 );
@@ -59,6 +65,7 @@ const CREDENTIAL_PATTERN = new RegExp(
 // `email=foo%40bar.com`) the plain-email pattern below would miss.
 const PERSONAL_DATA_PATTERN = new RegExp(
   `\\b(?:${KEY_PREFIX}${PII_KEYS}\\s*=\\s*[^&\\s,;}"']+` +
+    `|${KEY_PREFIX}${PII_KEYS}["']\\s*:\\s*${VALUE}` +
     "|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}" +
     ")",
   "gi",
@@ -137,10 +144,6 @@ export function sanitizeMessage(message) {
 /** The cap applied to a normal-mode `provider_script_log` message. */
 export const MAX_NORMAL_MESSAGE_LENGTH = 2000;
 
-function truncate(value, maxLength) {
-  return value.length <= maxLength ? value : value.slice(0, maxLength);
-}
-
 /**
  * The most `provider_script_log` events reported for one session.
  *
@@ -205,7 +208,9 @@ export function providerScriptLogEventData({ level, message, diagnosticMode }) {
     level,
     message: diagnosticMode
       ? redactCredentials(message)
-      : sanitizeMessage(truncate(message, MAX_NORMAL_MESSAGE_LENGTH)),
+      : // Sanitize first: truncating first can cut an email or token
+        // short enough to slip past the patterns.
+        sanitizeMessage(message)?.slice(0, MAX_NORMAL_MESSAGE_LENGTH),
   };
 }
 
@@ -245,64 +250,6 @@ export function requestClaimParametersCapturedEventData({ parameterValuesByName,
     parameterValues[name] = redactedParameterValue(name, parameterValuesByName[name]);
   }
   return { parameterNames, parameterValues };
-}
-
-/**
- * Decides whether a `CONTENT_SCRIPT_LOADED` message should report
- * `verification_page_ready`.
- *
- * `verification_page_ready` is documented as a per-provider milestone
- * ("provider page became usable") that must fire at most once per provider,
- * on the first page load observed after that provider starts. The content
- * script resends `CONTENT_SCRIPT_LOADED` on every full-page navigation in the
- * managed tab (a login page, a two-factor step, a post-login redirect, and so
- * on), since each one reinjects and resends it, so the caller must track, per
- * provider, whether one has already been reported. `hasAlreadyEmittedPageReadyForProvider`
- * is that caller-owned state (mirrors the in-app SDK's `shouldEmitPageReady`
- * in `builder_request_events.dart`, to which the same reasoning applies);
- * this returns `true` only when nothing has been reported yet for the
- * current provider.
- */
-export function shouldEmitPageReady({ hasAlreadyEmittedPageReadyForProvider }) {
-  return !hasAlreadyEmittedPageReadyForProvider;
-}
-
-/**
- * Decides whether a `CONTENT_SCRIPT_LOADED` message should report
- * `verification_browser_ready`.
- *
- * Unlike `verification_page_ready`, this milestone is per-SESSION, not
- * per-provider: the catalogue's "Browser and provider execution" section
- * describes it as "Browser became controllable" with no Provider fields in
- * its metadata, and providers "reuse the same browser Session" (only one
- * shared browser is ever allocated). The content script still resends
- * `CONTENT_SCRIPT_LOADED` on every full-page navigation and on every new
- * provider's first load, so the caller must track this at the session level
- * (`builder`, not `builder.currentProvider`) and never reset it between
- * providers — resetting it per provider would re-report "the browser became
- * controllable" for a browser that never stopped being controllable.
- */
-export function shouldEmitBrowserReady({ hasAlreadyEmittedBrowserReadyForSession }) {
-  return !hasAlreadyEmittedBrowserReadyForSession;
-}
-
-/**
- * Decides whether a `CONTENT_SCRIPT_LOADED` message should report
- * `verification_request_interceptor_ready`.
- *
- * This milestone is per-provider, like `verification_page_ready`: the
- * catalogue lists Provider fields as required metadata, because request
- * capture is (re)installed for each provider's page rather than once for the
- * whole session. The content script resends `CONTENT_SCRIPT_LOADED` on every
- * full-page navigation within one provider (a login page, a two-factor step,
- * a post-login redirect, and so on), so only the first load observed for the
- * current provider may report it — tracked on `builder.currentProvider`,
- * which is rebuilt for every provider and so resets this for free.
- */
-export function shouldEmitRequestInterceptorReady({
-  hasAlreadyEmittedRequestInterceptorReadyForProvider,
-}) {
-  return !hasAlreadyEmittedRequestInterceptorReadyForProvider;
 }
 
 /**

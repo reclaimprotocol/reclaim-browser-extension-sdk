@@ -443,17 +443,8 @@ export async function submitProofs(ctx) {
       );
     }
 
-    // Builder mode: a proof's own `publicData` comes from the attestor and is
-    // part of what was signed, so it wins. `ctx.publicData` is a session-scoped
-    // value only a provider script sets via UPDATE_PUBLIC_DATA, and it used to
-    // overwrite the attestor's unconditionally — silently destroying a signed
-    // field the formatter had just preserved, which breaks the contract's
-    // "preserve every Proof object exactly".
-    //
-    // Legacy keeps the old precedence deliberately. That path ships today and
-    // its formatter also sets `publicData`, so preferring the proof's value
-    // there would change what live integrations receive. Builder mode is the
-    // only thing these changes may affect.
+    // Builder keeps the attestor's signed publicData; legacy keeps the
+    // script's value, which live integrations rely on.
     const finalProofs = formattedProofs.map((fp) => ({
       ...fp,
       publicData: ctx.builder
@@ -709,13 +700,11 @@ export async function cancelSession(ctx, requestedSessionId) {
           cancellationReason: "USER_CANCELLED",
         },
       );
-      await submitBuilderTerminal(
-        ctx,
-        "cancelled",
-        "VERIFICATION_CANCELLED",
-        "Verification cancelled",
-        false,
-      );
+      await submitBuilderResult(ctx.builder, {
+        status: "cancelled",
+        results: ctx.builder.results,
+        problem: builderProblem("VERIFICATION_CANCELLED", "Verification cancelled", false),
+      });
     } else if (!ctx.isBuilderMode && ctx.sessionId) {
       try {
         loggingHub.info(
@@ -859,17 +848,38 @@ async function prepareBuilderProvider(ctx, templateData) {
     ctx.loggingHub.setConfig({ logLevel: config.diagnosticMode ? "DEBUG" : "INFO" });
     const claimantClientId = await resolveClaimantClientId(config.claimantClientId);
     const verificationClientId = normalizeVerificationClientId(config.verificationClientId);
+    // Always the extension's own Builder origin: the request comes from a
+    // web page, and a page-chosen origin would supply the recipe and provider
+    // script the extension runs with its privileges.
     const client = ctx.createBuilderBridgeClient({
-      backendUrl: config.backendUrl,
       verificationClientId: config.verificationClientId,
     });
-    const bootstrap = await client.bootstrap(config.sessionId);
-    assertBuilderBootstrap(bootstrap, config.sessionId);
-    if (
-      bootstrap.session.verificationClientId &&
-      normalizeVerificationClientId(bootstrap.session.verificationClientId) !== verificationClientId
-    ) {
-      throw new Error("Builder session Verification Client does not match the request");
+    let bootstrap;
+    try {
+      bootstrap = await client.bootstrap(config.sessionId);
+      assertBuilderBootstrap(bootstrap, config.sessionId);
+      if (
+        bootstrap.session.verificationClientId &&
+        normalizeVerificationClientId(bootstrap.session.verificationClientId) !==
+          verificationClientId
+      ) {
+        throw new Error("Builder session Verification Client does not match the request");
+      }
+    } catch (error) {
+      // `ctx.builder` is not set yet, so failSession cannot report this.
+      // Submit the terminal error here, or the session never ends.
+      await client
+        .submitResult(config.sessionId, {
+          status: "error",
+          results: [],
+          problem: builderProblem(
+            "VERIFICATION_START_FAILED",
+            "Verification could not start",
+            true,
+          ),
+        })
+        .catch(() => {});
+      throw error;
     }
 
     // Bootstrap's configuration was resolved before any claimant existed, so
@@ -908,7 +918,7 @@ async function prepareBuilderProvider(ctx, templateData) {
       // browser is allocated for the whole session; providers reuse it), so
       // this flag lives on `builder` itself rather than on
       // `builder.currentProvider` — it must NOT reset when the next provider
-      // starts. See `shouldEmitBrowserReady` in `builder-event-redaction.js`.
+      // starts.
       hasReportedBrowserReady: false,
       sessionMetadata: {
         theme: bootstrap.session.theme ?? null,
@@ -1003,7 +1013,6 @@ async function prepareBuilderProvider(ctx, templateData) {
   // `hasReportedPageReady` lives on this fresh object (not on `builder`
   // itself) so it resets for free every time a provider starts — the same
   // way the in-app SDK gets a fresh `WebViewJSHandlerManager` per provider.
-  // See `shouldEmitPageReady` in `builder-event-redaction.js`.
   builder.currentProvider = {
     recipe,
     providerData,
@@ -1019,8 +1028,7 @@ async function prepareBuilderProvider(ctx, templateData) {
     signInStreak: 0,
     // Per-provider, like `hasReportedPageReady` above: request capture is
     // (re)installed per provider page, so this must reset on every provider
-    // start. See `shouldEmitRequestInterceptorReady` in
-    // `builder-event-redaction.js`.
+    // start.
     hasReportedRequestInterceptorReady: false,
   };
 
@@ -1200,36 +1208,20 @@ async function completeBuilderProvider(ctx, proofs) {
     BUILDER_EVENTS.VERIFICATION_PROOFS_COMPLETED,
     totals,
   );
-  await builder.client.reportEventBestEffort(
-    builder.sessionId,
-    BUILDER_EVENTS.VERIFICATION_RESULT_SUBMITTING,
-    {
-      ...totals,
-      attempt: 1,
-    },
-  );
-  try {
-    await builder.client.submitResult(builder.sessionId, {
-      status: "success",
-      results: builder.results,
-    });
-    builder.terminal = true;
-  } catch (error) {
-    await builder.client.reportEventBestEffort(
-      builder.sessionId,
-      BUILDER_EVENTS.VERIFICATION_RESULT_SUBMISSION_FAILED,
-      {
-        attempt: 1,
-        problem: builderProblem("RESULT_SUBMISSION_FAILED", "Result submission failed", true),
-      },
-    );
-    // Release the success reservation before publishing the durable signed
-    // error. Otherwise failSession sees the in-flight success and cannot
-    // claim the error terminal outcome after a transient submit failure.
+  const submitted = await submitBuilderResult(builder, {
+    status: "success",
+    results: builder.results,
+  });
+  if (!submitted) {
+    // Release the success reservation so the error result can claim the
+    // terminal outcome, then end the session locally. Without failSession
+    // the stale `ctx.builder` would leak into the next session.
     if (builder.terminal === "success") builder.terminal = null;
     await submitBuilderFailure(ctx, "RESULT_SUBMISSION_FAILED", "Result submission failed");
-    throw error;
+    await failSession(ctx, "Result submission failed");
+    return;
   }
+  builder.terminal = true;
 
   await notifyBuilderCompleted(ctx, builder.proofs);
   await finishBuilderSession(ctx);
@@ -1261,61 +1253,43 @@ async function startNextBuilderProvider(ctx) {
 async function submitBuilderFailure(ctx, reasonCode, title) {
   const builder = ctx.builder;
   if (!claimBuilderTerminal(builder, "error")) return;
-  const problem = builderProblem(reasonCode, title, true);
-  const result = { status: "error", results: builder.results, problem };
-  for (const attempt of [1, 2]) {
+  await submitBuilderResult(builder, {
+    status: "error",
+    results: builder.results,
+    problem: builderProblem(reasonCode, title, true),
+  });
+}
+
+/**
+ * Delays before each attempt to submit a terminal result. They span about
+ * 13 seconds so a brief network or deploy blip does not lose a result.
+ * Past the last attempt Builder's expiry sweep ends the session, so a
+ * result that never arrives cannot leave it open.
+ */
+const BUILDER_RESULT_RETRY_DELAYS_MS = [0, 1000, 3000, 9000];
+
+async function submitBuilderResult(builder, result) {
+  for (const [index, delay] of BUILDER_RESULT_RETRY_DELAYS_MS.entries()) {
+    const attempt = index + 1;
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
     await builder.client.reportEventBestEffort(
       builder.sessionId,
       BUILDER_EVENTS.VERIFICATION_RESULT_SUBMITTING,
-      { ...builderTotals(builder), attempt, status: "error" },
+      { ...builderTotals(builder), attempt, status: result.status },
     );
     try {
       await builder.client.submitResult(builder.sessionId, result);
-      return;
-    } catch {
-      if (attempt === 1) continue;
-    }
-    await builder.client.reportEventBestEffort(
-      builder.sessionId,
-      BUILDER_EVENTS.VERIFICATION_RESULT_SUBMISSION_FAILED,
-      {
-        attempt,
-        problem: builderProblem("RESULT_SUBMISSION_FAILED", "Result submission failed", true),
-      },
-    );
-  }
-}
-
-async function submitBuilderTerminal(ctx, status, reasonCode, title, retryable) {
-  const builder = ctx.builder;
-  if (!builder) return false;
-  const problem = builderProblem(reasonCode, title, retryable);
-  for (const attempt of [1, 2]) {
-    await builder.client.reportEventBestEffort(
-      ctx.sessionId,
-      BUILDER_EVENTS.VERIFICATION_RESULT_SUBMITTING,
-      {
-        ...builderTotals(builder),
-        attempt,
-        status,
-      },
-    );
-    try {
-      await builder.client.submitResult(ctx.sessionId, {
-        status,
-        results: builder.results,
-        problem,
-      });
       return true;
-    } catch {}
-    await builder.client.reportEventBestEffort(
-      ctx.sessionId,
-      BUILDER_EVENTS.VERIFICATION_RESULT_SUBMISSION_FAILED,
-      {
-        attempt,
-        problem: builderProblem("RESULT_SUBMISSION_FAILED", "Result submission failed", true),
-      },
-    );
+    } catch {
+      await builder.client.reportEventBestEffort(
+        builder.sessionId,
+        BUILDER_EVENTS.VERIFICATION_RESULT_SUBMISSION_FAILED,
+        {
+          attempt,
+          problem: builderProblem("RESULT_SUBMISSION_FAILED", "Result submission failed", true),
+        },
+      );
+    }
   }
   return false;
 }

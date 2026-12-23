@@ -415,7 +415,10 @@ export default function initBackground() {
     if (wasManaged) ctx.managedTabs.delete(tabId);
 
     const lostActive = tabId === ctx.activeTabId;
-    const noManagedLeft = ctx.managedTabs.size === 0;
+    // Only a managed tab's closure can leave the session without tabs. A
+    // Builder provider transition unmanages the old tab before closing it,
+    // and the session must survive that.
+    const noManagedLeft = wasManaged && ctx.managedTabs.size === 0 && !ctx.isBuilderTransition;
 
     // If there is an active session and we lost its active tab or every
     // managed tab, fail immediately.
@@ -436,7 +439,9 @@ export default function initBackground() {
 
     // Defensive: always clean up CSP rule when managed tab closes,
     // regardless of which path handled the session termination
-    if ((lostActive || noManagedLeft) && ctx._cspRuleId) {
+    // A Builder transition clears the old provider's rule itself, and the
+    // rule present now may already belong to the next provider.
+    if ((lostActive || noManagedLeft) && ctx._cspRuleId && !ctx.isBuilderTransition) {
       removeCspStrippingRule().catch(() => {});
       ctx._cspRuleId = null;
     }

@@ -11,9 +11,6 @@ import {
   ProviderScriptLogAction,
   PROVIDER_SCRIPT_LOG_CAP_REACHED_MESSAGE,
   requestClaimParametersCapturedEventData,
-  shouldEmitPageReady,
-  shouldEmitBrowserReady,
-  shouldEmitRequestInterceptorReady,
   builderAuthRequiredEvents,
   builderAuthenticatedEvents,
   builderSignInProbeEvents,
@@ -172,13 +169,8 @@ export async function handleMessage(ctx, message, sender, sendResponse) {
             // shared browser is allocated for the whole session; providers
             // reuse it — see the catalogue's "Browser and provider
             // execution" section), so the guard flag lives on `ctx.builder`
-            // and must NOT reset between providers — see
-            // `shouldEmitBrowserReady`.
-            if (
-              shouldEmitBrowserReady({
-                hasAlreadyEmittedBrowserReadyForSession: ctx.builder.hasReportedBrowserReady,
-              })
-            ) {
+            // and must NOT reset between providers.
+            if (!ctx.builder.hasReportedBrowserReady) {
               ctx.builder.hasReportedBrowserReady = true;
               await ctx.builder.client.reportEventBestEffort(
                 ctx.builder.sessionId,
@@ -188,16 +180,11 @@ export async function handleMessage(ctx, message, sender, sendResponse) {
             }
             // `verification_page_ready` is a per-provider "page became
             // usable" milestone, so only the first load observed for the
-            // current provider may report it — see `shouldEmitPageReady`.
+            // current provider may report it.
             // Reporting it again on a later navigation would place it after
             // the claimant has already started interacting, which is
             // incoherent for an event that means the page just became usable.
-            if (
-              shouldEmitPageReady({
-                hasAlreadyEmittedPageReadyForProvider:
-                  ctx.builder.currentProvider.hasReportedPageReady,
-              })
-            ) {
+            if (!ctx.builder.currentProvider.hasReportedPageReady) {
               ctx.builder.currentProvider.hasReportedPageReady = true;
               await ctx.builder.client.reportEventBestEffort(
                 ctx.builder.sessionId,
@@ -208,13 +195,8 @@ export async function handleMessage(ctx, message, sender, sendResponse) {
             // `verification_request_interceptor_ready` is also per-provider
             // (the catalogue requires Provider fields for it, since request
             // capture is reinstalled per provider page), so it resets with
-            // `currentProvider` — see `shouldEmitRequestInterceptorReady`.
-            if (
-              shouldEmitRequestInterceptorReady({
-                hasAlreadyEmittedRequestInterceptorReadyForProvider:
-                  ctx.builder.currentProvider.hasReportedRequestInterceptorReady,
-              })
-            ) {
+            // `currentProvider`.
+            if (!ctx.builder.currentProvider.hasReportedRequestInterceptorReady) {
               ctx.builder.currentProvider.hasReportedRequestInterceptorReady = true;
               await ctx.builder.client.reportEventBestEffort(
                 ctx.builder.sessionId,
@@ -249,12 +231,11 @@ export async function handleMessage(ctx, message, sender, sendResponse) {
             // requestData is tens of kilobytes and its custom injection can be
             // far larger; logging it whole is what forced the backend to split
             // oversized entries in the first place.
-            const requestCount = ctx.providerData?.requestData?.length ?? 0;
             loggingHub.info(
               "[BACKGROUND] Sending provider data to content script: " +
                 `${ctx.providerData?.httpProviderId || ctx.providerId} ` +
                 `(${ctx.providerData?.name || "unnamed"}), ` +
-                `${requestCount} request${requestCount === 1 ? "" : "s"}`,
+                `${ctx.providerData?.requestData?.length ?? 0} request(s)`,
               "background.provider",
             );
             // The object, not a string: the hub prints it in full to the

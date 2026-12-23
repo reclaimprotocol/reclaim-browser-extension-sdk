@@ -19,7 +19,5 @@ export const SHORT_SESSION_ID_LENGTH = 10;
  */
 export function shortSessionId(sessionId) {
   if (typeof sessionId !== "string") return "";
-  const strippedSessionId = sessionId.replaceAll("-", "");
-  if (strippedSessionId.length <= SHORT_SESSION_ID_LENGTH) return strippedSessionId;
-  return strippedSessionId.substring(0, SHORT_SESSION_ID_LENGTH);
+  return sessionId.replaceAll("-", "").slice(0, SHORT_SESSION_ID_LENGTH);
 }

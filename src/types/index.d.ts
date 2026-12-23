@@ -30,8 +30,6 @@ export interface BuilderClaimantDetails {
 export interface BuilderInitOptions extends InitOptions {
   /** Stable per-installation claimant UUID; generated and stored when omitted. */
   claimantClientId?: string;
-  /** HTTPS Builder origin exposing `/verifications/sessions`; defaults to Builder. */
-  backendUrl?: string;
   /** Optional bounded claimant diagnostics sent to Builder. */
   claimantDetails?: BuilderClaimantDetails;
 }
