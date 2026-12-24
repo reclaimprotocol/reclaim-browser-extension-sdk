@@ -522,11 +522,14 @@ class ReclaimContentScript {
         const useChromeScriptingPDR =
           !!this.providerData?.extensionConfig?.allowInjectionsViaChromeScripting;
         logger.info(
-          `[Content] PROVIDER_DATA_READY injection: allowInjectionsViaChromeScripting=${useChromeScriptingPDR}, hasScript=${!!data?.customInjection?.length}, providerId=${this.providerId}`,
+          `[Content] PROVIDER_DATA_READY injection: allowInjectionsViaChromeScripting=${useChromeScriptingPDR}, hasScript=${!!this.providerData?.customInjection?.length}, providerId=${this.providerId}`,
           "content.injection",
         );
         if (!useChromeScriptingPDR) {
-          this.setProviderInjectionScriptInLocalStorage(this.providerId, data?.customInjection);
+          this.setProviderInjectionScriptInLocalStorage(
+            this.providerId,
+            this.providerData?.customInjection,
+          );
         }
 
         if (!this.isFiltering) {

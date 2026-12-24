@@ -9,7 +9,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { runProviderScript, withSentinel } from "./run-provider-script.js";
+import { runProviderScript } from "./run-provider-script.js";
 
 function page({ blob = false, unsafeInline = false, unsafeEval = false, nonce = "" } = {}) {
   const win = { runs: 0 };
@@ -89,12 +89,39 @@ describe("runProviderScript", () => {
   });
 
   it("does not run a script twice when it throws after starting", async () => {
-    const win = page({ unsafeEval: true });
-    assert.strictEqual(
-      await runProviderScript("window.runs += 1; throw new Error('provider bug')", { window: win }),
-      "eval",
-    );
-    assert.strictEqual(win.runs, 1);
+    const thrower = "window.runs += 1; throw new Error('provider bug')";
+    for (const csp of [{ unsafeInline: true }, { nonce: "n1" }, { unsafeEval: true }]) {
+      const win = page(csp);
+      const errors = [];
+      const strategy = await runProviderScript(thrower, {
+        window: win,
+        onError: (e) => errors.push(e.message),
+      });
+      assert.ok(strategy, JSON.stringify(csp));
+      assert.strictEqual(win.runs, 1, JSON.stringify(csp));
+      if (csp.unsafeEval) assert.deepStrictEqual(errors, ["provider bug"]);
+    }
+  });
+
+  it("runs the provider source unmodified, whatever its prologue or top-level names", async () => {
+    const sources = [
+      '"use strict" /*\n*/\nwindow.strict = (function () { return this === undefined; })();',
+      '"use strict" // why\nwindow.strict = (function () { return this === undefined; })();',
+      '"use strict"; const document = 1; window.strict = (function () { return this === undefined; })();',
+    ];
+    for (const code of sources) {
+      for (const csp of [{ unsafeInline: true }, { nonce: "n1" }, { unsafeEval: true }]) {
+        const win = page(csp);
+        let seen = "";
+        const evalImpl = win.eval;
+        win.eval = (c) => ((seen = c), evalImpl(c));
+        const append = win.document.head.appendChild;
+        win.document.head.appendChild = (s) => ((seen = s.textContent ?? seen), append(s));
+        assert.ok(await runProviderScript(code, { window: win }), `${code} ${JSON.stringify(csp)}`);
+        assert.strictEqual(seen, code);
+        assert.strictEqual(win.strict, true, `${code} ${JSON.stringify(csp)}`);
+      }
+    }
   });
 
   it('keeps a leading "use strict" directive in force on the inline and eval paths', async () => {
@@ -107,44 +134,6 @@ describe("runProviderScript", () => {
         assert.equal(win.strict, true, `${directive} ${JSON.stringify(csp)}`);
       }
     }
-  });
-
-  it("inserts the sentinel after the directive prologue, on the first code line", () => {
-    assert.equal(withSentinel('"use strict";\nrun();', "S;"), '"use strict";\nS;run();');
-    assert.equal(
-      withSentinel("/* a */ 'use strict'\nrun();", "S;"),
-      "/* a */ 'use strict'\nS;run();",
-    );
-    assert.equal(withSentinel("run();", "S;"), "S;run();");
-    assert.equal(withSentinel('"not a directive" + x;', "S;"), 'S;"not a directive" + x;');
-    assert.equal(
-      withSentinel('"use strict" // why\nrun();', "S;"),
-      '"use strict" // why\nS;run();',
-    );
-    assert.equal(
-      withSentinel('"use strict" /* why */;run();', "S;"),
-      '"use strict" /* why */;S;run();',
-    );
-    assert.equal(withSentinel('"use strict"', "S;"), '"use strict"\nS;');
-    assert.equal(withSentinel('"use strict" // only', "S;"), '"use strict" // only\nS;');
-  });
-
-  it("scans the prologue in linear time on adversarial input", () => {
-    const inputs = [
-      "/**/".repeat(50000),
-      "/*" + " /*".repeat(50000),
-      '"' + '\\"'.repeat(50000),
-      '"a"' + "*//*".repeat(50000),
-      "'use strict'" + " /**/".repeat(50000) + "\nrun();",
-    ];
-    for (const input of inputs) {
-      const started = performance.now();
-      withSentinel(input, "S;");
-      assert.ok(performance.now() - started < 200, `slow on ${input.slice(0, 12)}…`);
-    }
-    assert.equal(withSentinel("/* open", "S;"), "S;/* open");
-    assert.equal(withSentinel("'a' /* open", "S;"), "S;'a' /* open");
-    assert.equal(withSentinel("'it\\'s';\nrun();", "S;"), "'it\\'s';\nS;run();");
   });
 
   it("reports null when the CSP blocks every strategy", async () => {

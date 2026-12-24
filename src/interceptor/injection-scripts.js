@@ -258,7 +258,9 @@ try {
 
   /** Runs the provider script with the first strategy the page allows. */
   async function executeInjectionScriptNoEval(scriptContent) {
-    const strategy = await runProviderScript(scriptContent);
+    const strategy = await runProviderScript(scriptContent, {
+      onError: (error) => debug.error("Provider script threw:", error),
+    });
     if (strategy) debug.info(`Provider script ran via ${strategy}`);
     else debug.error("Provider script blocked: the page's CSP allowed no injection strategy");
     return strategy;

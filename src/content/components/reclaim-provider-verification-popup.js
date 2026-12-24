@@ -24,7 +24,6 @@ export function createProviderVerificationPopup(providerName, sessionId, overlay
   const state = {
     totalClaims: 0,
     completedClaims: 0,
-    proofSubmitted: false,
   };
   let isDragging = false;
   const dragOffset = { x: 0, y: 0 };
@@ -64,7 +63,6 @@ export function createProviderVerificationPopup(providerName, sessionId, overlay
       showError(userMessage || "We couldn't create your proof. Close this tab and try again.");
     },
     handleProofSubmitted: () => {
-      state.proofSubmitted = true;
       showSuccess();
     },
     handleProofSubmissionFailed: () => {
