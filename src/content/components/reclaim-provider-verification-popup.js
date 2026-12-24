@@ -64,8 +64,9 @@ export function createProviderVerificationPopup(
     handleProofGenerationSuccess: (requestHash, progress) => {
       applyProgress(progress, incrementCompletedClaims);
     },
-    handleProofGenerationFailed: () => {
-      showError("We couldn't create your proof. Close this tab and try again.");
+    // `userMessage` is the provider script's own reportProviderError text.
+    handleProofGenerationFailed: (requestHash, userMessage) => {
+      showError(userMessage || "We couldn't create your proof. Close this tab and try again.");
     },
     handleProofSubmitted: () => {
       state.proofSubmitted = true;

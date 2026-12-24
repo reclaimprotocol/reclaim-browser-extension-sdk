@@ -288,7 +288,11 @@ export async function startVerification(ctx, templateData) {
   }
 }
 
-export async function failSession(ctx, errorMessage, requestHash, eventType) {
+/**
+ * @param {{reasonCode: string, title: string, userMessage?: string}} [problem] - what Builder
+ *   and the overlay are told; without it the failure is reported as a proof engine error.
+ */
+export async function failSession(ctx, errorMessage, requestHash, eventType, problem) {
   loggingHub.info(`[BACKGROUND] Failing session: ${errorMessage}`, "background.session", {
     eventType: eventType || EVENT_TYPES.RECLAIM_EXCEPTION,
   });
@@ -312,7 +316,11 @@ export async function failSession(ctx, errorMessage, requestHash, eventType) {
   // Builder reports terminal state through its direct API. Legacy sessions
   // retain their existing status update behaviour.
   if (ctx.builder) {
-    await submitBuilderFailure(ctx, "PROOF_ENGINE_ERROR", "Proof generation failed");
+    await submitBuilderFailure(
+      ctx,
+      problem?.reasonCode || "PROOF_ENGINE_ERROR",
+      problem?.title || "Proof generation failed",
+    );
   } else if (!ctx.isBuilderMode && ctx.sessionId) {
     try {
       await ctx.updateSessionStatus(
@@ -342,7 +350,11 @@ export async function failSession(ctx, errorMessage, requestHash, eventType) {
         action: ctx.MESSAGE_ACTIONS.PROOF_GENERATION_FAILED,
         source: ctx.MESSAGE_SOURCES.BACKGROUND,
         target: ctx.MESSAGE_SOURCES.CONTENT_SCRIPT,
-        data: { requestHash: requestHash, sessionId: ctx.sessionId },
+        data: {
+          requestHash: requestHash,
+          sessionId: ctx.sessionId,
+          userMessage: problem?.userMessage,
+        },
       })
       .catch((err) => {
         loggingHub.error(

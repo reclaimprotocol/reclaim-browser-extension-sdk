@@ -680,7 +680,7 @@ class ReclaimContentScript {
           // noop
         }
         if (this.verificationPopup) {
-          this.verificationPopup.handleProofGenerationFailed(data.requestHash);
+          this.verificationPopup.handleProofGenerationFailed(data.requestHash, data.userMessage);
         }
         logger.info("[Content] Proof generation failed", "content.proof");
         sendResponse({ success: true });
