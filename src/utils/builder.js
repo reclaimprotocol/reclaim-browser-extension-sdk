@@ -418,7 +418,10 @@ export function builderRecipeToProviderData(recipe, providerOrdinal) {
 
   return {
     builderMode: true,
-    name: providerId,
+    // Display name from the bootstrap's provider summary. The id is never
+    // shown to the user; the overlay falls back to the sign-in site.
+    name: typeof recipe.provider?.name === "string" ? recipe.provider.name : "",
+    logoUrl: typeof recipe.provider?.logoUrl === "string" ? recipe.provider.logoUrl : "",
     loginUrl: initialUrl,
     resolvedVersion,
     geoLocation: typeof recipe.geoLocation === "string" ? recipe.geoLocation : "",

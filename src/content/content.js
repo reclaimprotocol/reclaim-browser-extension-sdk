@@ -578,6 +578,7 @@ class ReclaimContentScript {
             this.description = data?.description || this.description;
             this.dataRequired = data?.dataRequired || this.dataRequired;
             this.sessionId = data?.sessionId || this.sessionId;
+            this.overlay = data?.overlay || this.overlay;
 
             const appendPopupLogic = () => {
               if (!document.body) {
@@ -589,6 +590,7 @@ class ReclaimContentScript {
                   this.description,
                   this.dataRequired,
                   this.sessionId,
+                  this.overlay,
                 );
               } catch (e) {
                 return;
@@ -1507,6 +1509,8 @@ class ReclaimContentScript {
     try {
       localStorage.setItem(key, injectionScript);
       logger.info("[Content] Injection script stored in localStorage", "content.storage");
+      // The page loader may have already looked and found nothing.
+      window.postMessage({ action: "RECLAIM_INJECTION_SCRIPT_READY" }, window.location.origin);
     } catch (e) {
       localStorage.removeItem(key);
       logger.error(
