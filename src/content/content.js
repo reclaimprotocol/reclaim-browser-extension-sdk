@@ -1101,7 +1101,13 @@ class ReclaimContentScript {
         method: String(rdObject?.method || "GET"),
         headers: rdObject?.headers || {},
         body: rdObject?.requestBody != null ? String(rdObject?.requestBody) : "",
-        extractedParams: rdObject?.extractedParams || {},
+        // Provider scripts pass their template values as `witnessParameters`
+        // (Steam: {{URL_steamId}}); newer ones use `extractedParams`, which wins.
+        // Without them the literal "{{URL_steamId}}" is replayed and the site 404s.
+        extractedParams: {
+          ...plainObject(rdObject?.witnessParameters),
+          ...plainObject(rdObject?.extractedParams),
+        },
       };
 
       // Minimal providerData-like criteria for createClaimObject
@@ -1574,3 +1580,7 @@ class ReclaimContentScript {
 
 const contentScript = new ReclaimContentScript();
 export default contentScript;
+
+function plainObject(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
