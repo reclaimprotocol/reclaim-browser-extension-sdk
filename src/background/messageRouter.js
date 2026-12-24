@@ -633,7 +633,15 @@ export async function handleMessage(ctx, message, sender, sendResponse) {
       case ctx.MESSAGE_ACTIONS.REPORT_PROVIDER_ERROR: {
         if (sender.tab?.id && ctx.managedTabs.has(sender.tab.id)) {
           ctx.aborted = true;
-          await ctx.failSession(data?.message || "Provider error");
+          const providerMessage =
+            typeof data?.message === "string" && data.message.trim()
+              ? data.message.trim().slice(0, 300)
+              : "";
+          await ctx.failSession(providerMessage || "Provider error", undefined, undefined, {
+            reasonCode: "PROVIDER_SCRIPT_ERROR",
+            title: "The provider reported an error",
+            userMessage: providerMessage,
+          });
           loggingHub.info(
             "[BACKGROUND] Provider error reported: " + data?.message,
             "background.provider",

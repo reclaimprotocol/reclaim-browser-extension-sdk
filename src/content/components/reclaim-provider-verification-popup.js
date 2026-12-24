@@ -1,484 +1,253 @@
+import { overlayModel } from "../../utils/overlay-model.js";
 import { shortSessionId } from "../../utils/session-display.js";
 
-export function createProviderVerificationPopup(
-  providerName,
-  description,
-  dataRequired,
-  sessionId,
-) {
-  // Inject CSS styles directly instead of importing them
-  injectStyles();
+/**
+ * The in-page verification overlay.
+ *
+ * `overlay` is the model the background builds (`utils/overlay-model.js`):
+ * provider name and logo, per-stage copy and theme colours. Without it
+ * (an older background) the overlay builds one from `providerName`. All values
+ * reach the DOM through textContent or element properties.
+ *
+ * The footer shows a short session id for support; clicking it copies the
+ * full id.
+ */
+export function createProviderVerificationPopup(providerName, sessionId, overlay) {
+  const model = overlay || overlayModel({ providerName });
+  loadCSS();
 
   const popup = document.createElement("div");
   popup.id = "reclaim-protocol-popup";
   popup.className = "reclaim-popup";
-  popup.style.animation = "reclaim-appear 0.3s ease-out";
+  applyPalette(model.palette);
 
-  // Track the state of claim generation
   const state = {
     totalClaims: 0,
     completedClaims: 0,
-    proofSubmitted: false,
-    inProgress: false,
-    error: null,
+  };
+  let isDragging = false;
+  const dragOffset = { x: 0, y: 0 };
+  const slot = (name) => popup.querySelector(`[data-slot="${name}"]`);
+
+  const ready = renderInitialContent().then(() => initializeDragFunctionality());
+
+  return {
+    element: popup,
+    showLoader,
+    showSignIn,
+    showChecking,
+    updateStatusMessage,
+    showSuccess,
+    showError,
+    incrementTotalClaims,
+    incrementCompletedClaims,
+
+    handleClaimCreationRequested: (requestHash, progress) => {
+      applyProgress(progress, incrementTotalClaims);
+      showLoader();
+    },
+    handleClaimCreationSuccess: () => {
+      updateStatusMessage(model.stages.validating.subtitle);
+    },
+    handleClaimCreationFailed: () => {
+      showError("We couldn't read the information we need. Close this tab and try again.");
+    },
+    handleProofGenerationStarted: () => {
+      updateStatusMessage(model.stages.validating.subtitle);
+    },
+    handleProofGenerationSuccess: (requestHash, progress) => {
+      applyProgress(progress, incrementCompletedClaims);
+    },
+    // `userMessage` is the provider script's own reportProviderError text.
+    handleProofGenerationFailed: (requestHash, userMessage) => {
+      showError(userMessage || "We couldn't create your proof. Close this tab and try again.");
+    },
+    handleProofSubmitted: () => {
+      showSuccess();
+    },
+    handleProofSubmissionFailed: () => {
+      showError("We couldn't send your proof. Close this tab and try again.");
+    },
   };
 
-  // Drag state
-  let isDragging = false;
-  let dragOffset = { x: 0, y: 0 };
-
-  renderInitialContent().then(() => {
-    initializeDragFunctionality();
-    initializeCopyFunctionality();
-    initializeTooltipFunctionality();
-  });
-
-  // Drag and copy functionality will be initialized after content is rendered
-
-  async function loadCSS() {
-    // Check if styles are already injected
-    if (document.getElementById("reclaim-popup-styles")) {
-      return;
+  function applyPalette(palette) {
+    if (!palette) return;
+    const vars = {
+      panel: palette.panel,
+      text: palette.text,
+      muted: palette.muted,
+      border: palette.border,
+      accent: palette.accent,
+      success: palette.success,
+      danger: palette.danger,
+      chip: palette.chip,
+      "on-chip": palette.onChip,
+    };
+    for (const [name, value] of Object.entries(vars)) {
+      if (typeof value === "string" && value) popup.style.setProperty(`--rcx-${name}`, value);
     }
-
-    try {
-      const cssUrl = chrome.runtime.getURL(
-        "reclaim-browser-extension-sdk/content/components/reclaim-provider-verification-popup.css",
-      );
-      const response = await fetch(cssUrl);
-      const cssText = await response.text();
-
-      const styleEl = document.createElement("style");
-      styleEl.id = "reclaim-popup-styles";
-      styleEl.textContent = cssText;
-
-      // Handle document.head not being available yet
-      const appendStyle = () => {
-        if (document.head) {
-          document.head.appendChild(styleEl);
-        } else if (document.body) {
-          document.body.appendChild(styleEl);
-        } else {
-          // If neither head nor body is available, try again later
-          setTimeout(appendStyle, 10);
-        }
-      };
-
-      appendStyle();
-    } catch (error) {
-      console.error("Failed to load Reclaim popup CSS:", error);
-    }
-  }
-
-  async function loadHTMLTemplate() {
-    try {
-      const htmlUrl = chrome.runtime.getURL(
-        "reclaim-browser-extension-sdk/content/components/reclaim-provider-verification-popup.html",
-      );
-      const response = await fetch(htmlUrl);
-      const htmlText = await response.text();
-      return htmlText;
-    } catch (error) {
-      console.error("Failed to load Reclaim popup HTML template:", error);
-      return "";
-    }
-  }
-
-  function injectStyles() {
-    loadCSS();
+    popup.dataset.mode = palette.mode || "light";
   }
 
   async function renderInitialContent() {
-    const htmlTemplate = await loadHTMLTemplate();
+    const template = await loadHTMLTemplate();
+    if (!template) return;
+    popup.innerHTML = template;
 
-    if (!htmlTemplate) {
-      console.error("Failed to load HTML template - popup will not render correctly");
-      return;
+    slot("title").textContent = model.title;
+    const logo = slot("logo");
+    if (model.logoUrl) {
+      logo.src = model.logoUrl;
+      logo.hidden = false;
+      logo.addEventListener("error", () => (logo.hidden = true), { once: true });
     }
-
-    // Replace template placeholders with actual values.
-    //
-    // `description` and `dataRequired` no longer appear in the template — the
-    // popup shows the session id and the verification status only. They stay in
-    // the function signature because the background still sends them in
-    // SHOW_PROVIDER_VERIFICATION_POPUP, and `providerName` is still used by the
-    // "How it works" steps.
-    const renderedHTML = htmlTemplate
-      // .replace(/\{\{logoUrl\}\}/g, chrome.runtime.getURL("assets/img/logo.png"))
-      .replace(/\{\{providerName\}\}/g, providerName)
-      // Order matters: the longer placeholder is replaced first, or
-      // `{{sessionId}}` would match the prefix of `{{sessionIdShort}}`.
-      .replace(/\{\{sessionIdShort\}\}/g, shortSessionId(sessionId))
-      .replace(/\{\{sessionId\}\}/g, sessionId);
-
-    popup.innerHTML = renderedHTML;
-  }
-
-  function initializeDragFunctionality() {
-    const header = popup.querySelector(".reclaim-popup-header");
-
-    function handleMouseDown(e) {
-      // Only allow dragging on left mouse button
-      if (e.button !== 0) return;
-
-      isDragging = true;
-      popup.classList.add("dragging");
-
-      // Calculate offset from mouse position to popup top-left corner
-      const rect = popup.getBoundingClientRect();
-      dragOffset.x = e.clientX - rect.left;
-      dragOffset.y = e.clientY - rect.top;
-
-      // Prevent text selection while dragging
-      e.preventDefault();
-
-      document.addEventListener("mousemove", handleMouseMove);
-      document.addEventListener("mouseup", handleMouseUp);
-    }
-
-    function handleMouseMove(e) {
-      if (!isDragging) return;
-
-      e.preventDefault();
-
-      // Calculate new position
-      let newX = e.clientX - dragOffset.x;
-      let newY = e.clientY - dragOffset.y;
-
-      // Get viewport dimensions
-      const viewportWidth = window.innerWidth;
-      const viewportHeight = window.innerHeight;
-      const popupWidth = popup.offsetWidth;
-      const popupHeight = popup.offsetHeight;
-
-      newX = Math.max(0, Math.min(newX, viewportWidth - popupWidth));
-      newY = Math.max(0, Math.min(newY, viewportHeight - popupHeight));
-
-      // Update popup position
-      popup.style.left = newX + "px";
-      popup.style.top = newY + "px";
-      popup.style.right = "auto";
-      popup.style.bottom = "auto";
-    }
-
-    function handleMouseUp(e) {
-      if (!isDragging) return;
-
-      isDragging = false;
-      popup.classList.remove("dragging");
-
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
-    }
-
-    header.addEventListener("mousedown", handleMouseDown);
-
-    // Prevent context menu on header to avoid interference
-    header.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
+    renderSessionId();
+    // No steps list: the overlay starts by checking, and asks the user to
+    // sign in only when the page actually shows a sign-in form (showSignIn).
+    applyStatus({
+      title: model.stages.looking.title,
+      subtitle: model.stages.looking.subtitle,
+      indicator: "working",
+      bar: "working",
     });
   }
 
-  function initializeCopyFunctionality() {
-    const copyButton = popup.querySelector(".reclaim-copy-icon");
-    const copyFeedback = popup.querySelector("#reclaim-copy-feedback");
-
-    if (copyButton) {
-      copyButton.addEventListener("click", async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-
-        const targetId = copyButton.getAttribute("data-copy-target");
-        const targetElement = popup.querySelector(`#${targetId}`);
-
-        if (targetElement) {
-          try {
-            // The element renders a shortened id; `data-full-value` carries
-            // the whole one so copying still yields something usable.
-            const textToCopy = (
-              targetElement.getAttribute("data-full-value") ?? targetElement.textContent
-            ).trim();
-
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-              await navigator.clipboard.writeText(textToCopy);
-              showCopyFeedback("Copied!");
-            } else {
-              // Fallback for older browsers
-              const textArea = document.createElement("textarea");
-              textArea.value = textToCopy;
-              textArea.style.position = "fixed";
-              textArea.style.left = "-9999px";
-              textArea.style.top = "-9999px";
-              document.body.appendChild(textArea);
-              textArea.focus();
-              textArea.select();
-
-              try {
-                const successful = document.execCommand("copy");
-                if (successful) {
-                  showCopyFeedback("Copied!");
-                } else {
-                  showCopyFeedback("Failed to copy", true);
-                }
-              } catch (err) {
-                showCopyFeedback("Failed to copy", true);
-              }
-
-              document.body.removeChild(textArea);
-            }
-          } catch (err) {
-            showCopyFeedback("Failed to copy", true);
-          }
-        }
-      });
-    }
-
-    function showCopyFeedback(message, isError = false) {
-      if (copyFeedback) {
-        copyFeedback.textContent = message;
-        copyFeedback.style.color = isError ? "#ffffff" : "#ffffff";
-        copyFeedback.style.background = isError
-          ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
-          : "linear-gradient(135deg, #10b981 0%, #059669 100%)";
-        copyFeedback.classList.add("show");
-
-        // Hide feedback after 2 seconds for more compact UX
-        setTimeout(() => {
-          copyFeedback.classList.remove("show");
-        }, 2000);
+  function renderSessionId() {
+    const button = slot("session");
+    const short = shortSessionId(sessionId);
+    if (!button || !short || sessionId === "unknown") return;
+    slot("session-short").textContent = short;
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      const label = slot("session-short");
+      try {
+        await navigator.clipboard.writeText(sessionId);
+        label.textContent = "copied";
+      } catch {
+        // Clipboard blocked: keep the chip on one line; the full id shows on hover.
+        button.title = sessionId;
+        label.textContent = "copy blocked";
       }
-    }
-  }
-
-  function initializeTooltipFunctionality() {
-    const infoValues = popup.querySelectorAll(".reclaim-info-value[data-tooltip]");
-
-    infoValues.forEach((element) => {
-      const tooltipText = element.getAttribute("data-tooltip");
-      const displayText = element.textContent.trim();
-
-      // Only show tooltip if text is truncated
-      if (tooltipText && tooltipText.length > 25) {
-        let tooltip = null;
-        let hoverTimeout = null;
-
-        function showTooltip() {
-          if (!tooltip) {
-            tooltip = document.createElement("div");
-            tooltip.className = "reclaim-info-tooltip";
-            tooltip.textContent = tooltipText;
-            element.appendChild(tooltip);
-          }
-
-          tooltip.classList.add("show");
-        }
-
-        function hideTooltip() {
-          if (tooltip) {
-            tooltip.classList.remove("show");
-          }
-        }
-
-        element.addEventListener("mouseenter", () => {
-          clearTimeout(hoverTimeout);
-          hoverTimeout = setTimeout(showTooltip, 500);
-        });
-
-        element.addEventListener("mouseleave", () => {
-          clearTimeout(hoverTimeout);
-          hideTooltip();
-        });
-
-        // Also show tooltip on click for mobile
-        element.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (tooltip && tooltip.classList.contains("show")) {
-            hideTooltip();
-          } else {
-            showTooltip();
-          }
-        });
-      }
-    });
-
-    // Hide all tooltips when clicking outside
-    document.addEventListener("click", () => {
-      const tooltips = popup.querySelectorAll(".reclaim-info-tooltip.show");
-      tooltips.forEach((tooltip) => {
-        tooltip.classList.remove("show");
-      });
+      setTimeout(() => (label.textContent = short), 1500);
     });
   }
 
-  function showLoader(message = "Generating verification proof...") {
-    const stepsContainer = popup.querySelector("#reclaim-steps-container");
-    const statusContainer = popup.querySelector("#reclaim-status-container");
-    const circularLoader = popup.querySelector("#reclaim-circular-loader");
-    const progressContainer = popup.querySelector("#reclaim-status-progress");
-    const statusText = popup.querySelector("#reclaim-status-text");
-    const successIcon = popup.querySelector("#reclaim-success-icon");
-    const errorIcon = popup.querySelector("#reclaim-error-icon");
-    const contentContainer = popup.querySelector(".reclaim-popup-content");
-
-    // Hide the steps using CSS classes instead of style manipulation
-    if (stepsContainer) {
-      stepsContainer.classList.add("hidden");
-    }
-
-    // Hide status icons
-    if (successIcon) {
-      successIcon.style.display = "none";
-    }
-    if (errorIcon) {
-      errorIcon.style.display = "none";
-    }
-
-    statusContainer.classList.add("visible");
-    contentContainer.classList.add("status-active");
-    circularLoader.style.display = "flex";
-    progressContainer.style.display = "block";
-    statusText.textContent = message;
-
-    state.inProgress = true;
+  function applyStatus({ title, subtitle, indicator, bar }) {
+    const section = slot("status-section");
+    if (!section) return;
+    section.hidden = false;
+    slot("status-title").textContent = title;
+    if (subtitle !== undefined) slot("status-subtitle").textContent = subtitle;
+    slot("indicator").dataset.state = indicator;
+    const barEl = slot("bar");
+    barEl.dataset.state = bar;
     updateProgressBar();
   }
 
-  function updateProgressBar() {
-    const progressBar = popup.querySelector("#reclaim-progress-bar");
-    const progressCounter = popup.querySelector("#reclaim-progress-counter");
-
-    if (state.totalClaims > 0) {
-      // Clamped: the fallback increment path has no session-wide total to check
-      // against, and a bar scaled past 1 (or a counter reading 4/3) is worse
-      // than one that saturates.
-      const completed = Math.min(state.completedClaims, state.totalClaims);
-      const percentage = completed / state.totalClaims;
-      // Use transform instead of width to avoid layout recalculations
-      progressBar.style.transform = `scaleX(${percentage})`;
-      progressCounter.textContent = `${completed}/${state.totalClaims}`;
-    } else {
-      progressBar.style.transform = "scaleX(1)";
-      progressBar.style.animation = "reclaim-progress-pulse 2s infinite";
-      progressCounter.textContent = "";
-    }
+  function setStatus(status) {
+    ready.then(() => applyStatus(status));
   }
 
-  function updateStatusMessage(message, isError = false) {
-    const statusMessage = popup.querySelector("#reclaim-status-message");
-    statusMessage.textContent = message;
-    statusMessage.style.color = isError ? "#ef4444" : "rgba(255, 255, 255, 0.8)";
+  // Sign-in prompt and the "checking" state swap back and forth with the
+  // login probe; once a claim is underway (or done) neither may override it.
+  let phase = "looking";
+
+  function showSignIn() {
+    if (phase !== "looking" && phase !== "sign-in") return;
+    phase = "sign-in";
+    setStatus({
+      title: model.stages.gettingStarted.title,
+      subtitle: model.stages.gettingStarted.subtitle,
+      indicator: "sign-in",
+      bar: "idle",
+    });
+  }
+
+  function showChecking() {
+    if (phase !== "sign-in") return;
+    phase = "looking";
+    setStatus({
+      title: model.stages.looking.title,
+      subtitle: model.stages.looking.subtitle,
+      indicator: "working",
+      bar: "working",
+    });
+  }
+
+  function showLoader(message) {
+    phase = "working";
+    setStatus({
+      title: model.stages.validating.title,
+      subtitle: message || model.stages.validating.subtitle,
+      indicator: "working",
+      bar: "working",
+    });
   }
 
   function showSuccess() {
-    const stepsContainer = popup.querySelector("#reclaim-steps-container");
-    const statusContainer = popup.querySelector("#reclaim-status-container");
-    const circularLoader = popup.querySelector("#reclaim-circular-loader");
-    const progressContainer = popup.querySelector("#reclaim-status-progress");
-    const statusText = popup.querySelector("#reclaim-status-text");
-    const progressBar = popup.querySelector("#reclaim-progress-bar");
-    const progressCounter = popup.querySelector("#reclaim-progress-counter");
-    const contentContainer = popup.querySelector(".reclaim-popup-content");
-
-    // Hide the steps using CSS classes
-    if (stepsContainer) {
-      stepsContainer.classList.add("hidden");
-    }
-
-    circularLoader.style.display = "none";
-
-    // Show success UI
-    statusContainer.classList.add("visible");
-    contentContainer.classList.add("status-active");
-    progressContainer.style.display = "block";
-    statusText.textContent = "Verification complete!";
-
-    // Ensure progress bar is fully filled - use requestAnimationFrame to ensure DOM is ready
-    requestAnimationFrame(() => {
-      progressBar.style.width = "100%";
-      progressBar.style.transform = "scaleX(1)";
-      progressBar.classList.add("success");
-      progressBar.style.animation = "none";
+    phase = "done";
+    state.completedClaims = Math.max(state.completedClaims, state.totalClaims);
+    setStatus({
+      title: model.stages.complete.title,
+      subtitle: model.stages.complete.subtitle,
+      indicator: "success",
+      bar: "success",
     });
-
-    // Update progress counter to show completion
-    if (state.totalClaims > 0) {
-      progressCounter.textContent = `${state.totalClaims}/${state.totalClaims}`;
-    } else {
-      progressCounter.textContent = "100%";
-    }
-
-    updateStatusMessage("You will be redirected to the original page shortly.");
-
-    const successIcon = popup.querySelector("#reclaim-success-icon");
-    const errorIcon = popup.querySelector("#reclaim-error-icon");
-    if (successIcon) {
-      successIcon.style.display = "flex";
-    }
-    if (errorIcon) {
-      errorIcon.style.display = "none";
-    }
   }
 
-  function showError(errorMessage) {
-    const stepsContainer = popup.querySelector("#reclaim-steps-container");
-    const statusContainer = popup.querySelector("#reclaim-status-container");
-    const circularLoader = popup.querySelector("#reclaim-circular-loader");
-    const progressContainer = popup.querySelector("#reclaim-status-progress");
-    const statusText = popup.querySelector("#reclaim-status-text");
-    const progressBar = popup.querySelector("#reclaim-progress-bar");
-    const contentContainer = popup.querySelector(".reclaim-popup-content");
+  function showError(message) {
+    phase = "done";
+    setStatus({
+      title: model.stages.failed.title,
+      subtitle: message || model.stages.failed.subtitle,
+      indicator: "error",
+      bar: "error",
+    });
+  }
 
-    // Hide the steps using CSS classes
-    if (stepsContainer) {
-      stepsContainer.classList.add("hidden");
-    }
+  function updateStatusMessage(message) {
+    ready.then(() => {
+      const subtitle = slot("status-subtitle");
+      if (subtitle) subtitle.textContent = message;
+    });
+  }
 
-    circularLoader.style.display = "none";
-
-    // Show error UI
-    statusContainer.classList.add("visible");
-    contentContainer.classList.add("status-active");
-    progressContainer.style.display = "block";
-    statusText.textContent = "Verification failed";
-    progressBar.style.transform = "scaleX(1)";
-    progressBar.classList.add("error");
-    progressBar.style.animation = "none";
-
-    updateStatusMessage(errorMessage, true);
-
-    const errorIcon = popup.querySelector("#reclaim-error-icon");
-    const successIcon = popup.querySelector("#reclaim-success-icon");
-    if (errorIcon) {
-      errorIcon.style.display = "flex";
-    }
-    if (successIcon) {
-      successIcon.style.display = "none";
+  function updateProgressBar() {
+    const bar = slot("bar");
+    const counter = slot("counter");
+    if (!bar || !counter) return;
+    const done = bar.dataset.state === "success" || bar.dataset.state === "error";
+    if (state.totalClaims > 0) {
+      const completed = Math.min(state.completedClaims, state.totalClaims);
+      bar.dataset.indeterminate = "false";
+      bar.style.width = done ? "100%" : `${Math.max(8, (completed / state.totalClaims) * 100)}%`;
+      counter.textContent = state.totalClaims > 1 ? `${completed}/${state.totalClaims}` : "";
+    } else if (bar.dataset.state === "idle") {
+      // Waiting for the user to sign in: nothing is in progress yet.
+      bar.dataset.indeterminate = "false";
+      bar.style.width = "0";
+      counter.textContent = "";
+    } else {
+      bar.dataset.indeterminate = done ? "false" : "true";
+      bar.style.width = done ? "100%" : "";
+      counter.textContent = "";
     }
   }
 
   function incrementTotalClaims() {
     state.totalClaims += 1;
-    updateProgressBar();
+    ready.then(updateProgressBar);
   }
 
   function incrementCompletedClaims() {
     state.completedClaims += 1;
-    updateProgressBar();
+    ready.then(updateProgressBar);
   }
 
   /**
-   * Adopt the background's session-wide counts, when it sends them.
-   *
-   * This popup is rebuilt from zero on every navigation, and a multi-request
-   * provider spans several origins — so the local counters only ever describe
-   * the current page. The background's numbers span the whole session.
-   *
-   * Falls back to the local increment when `progress` is absent, so an older
-   * message shape (or a path that has not been given the counts) still moves
-   * the bar rather than freezing it.
-   *
-   * @param {{completed: number, total: number}|undefined} progress
-   * @param {() => void} fallback
+   * Adopt the background's session-wide counts when it sends them: this popup
+   * is rebuilt on every navigation, so local counters describe one page only.
+   * Falls back to the local increment for an older message shape.
    */
   function applyProgress(progress, fallback) {
     if (!progress || typeof progress.total !== "number") {
@@ -487,53 +256,84 @@ export function createProviderVerificationPopup(
     }
     state.totalClaims = progress.total;
     state.completedClaims = Math.min(progress.completed ?? 0, progress.total);
-    updateProgressBar();
+    ready.then(updateProgressBar);
   }
 
-  // Expose the public API for the popup
-  return {
-    element: popup,
-    showLoader,
-    updateStatusMessage,
-    showSuccess,
-    showError,
-    incrementTotalClaims,
-    incrementCompletedClaims,
+  function initializeDragFunctionality() {
+    const header = popup.querySelector(".reclaim-popup-header");
+    if (!header) return;
 
-    // Handle various status updates from background
-    handleClaimCreationRequested: (requestHash, progress) => {
-      applyProgress(progress, incrementTotalClaims);
-      showLoader("Creating verification claim...");
-    },
+    header.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      isDragging = true;
+      popup.classList.add("dragging");
+      const rect = popup.getBoundingClientRect();
+      dragOffset.x = e.clientX - rect.left;
+      dragOffset.y = e.clientY - rect.top;
+      e.preventDefault();
+      document.addEventListener("mousemove", handleMouseMove);
+      document.addEventListener("mouseup", handleMouseUp);
+    });
+    header.addEventListener("contextmenu", (e) => e.preventDefault());
 
-    handleClaimCreationSuccess: (requestHash) => {
-      updateStatusMessage("Claim created successfully. Generating proof...");
-    },
+    function handleMouseMove(e) {
+      if (!isDragging) return;
+      e.preventDefault();
+      const x = Math.max(
+        0,
+        Math.min(e.clientX - dragOffset.x, window.innerWidth - popup.offsetWidth),
+      );
+      const y = Math.max(
+        0,
+        Math.min(e.clientY - dragOffset.y, window.innerHeight - popup.offsetHeight),
+      );
+      popup.style.left = `${x}px`;
+      popup.style.top = `${y}px`;
+      popup.style.right = "auto";
+      popup.style.bottom = "auto";
+    }
 
-    handleClaimCreationFailed: (requestHash) => {
-      showError("Failed to create claim. Please try again.");
-    },
+    function handleMouseUp() {
+      isDragging = false;
+      popup.classList.remove("dragging");
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+    }
+  }
+}
 
-    handleProofGenerationStarted: (requestHash) => {
-      updateStatusMessage("Generating cryptographic proof...");
-    },
+async function loadCSS() {
+  if (document.getElementById("reclaim-popup-styles")) return;
+  try {
+    const response = await fetch(
+      chrome.runtime.getURL(
+        "reclaim-browser-extension-sdk/content/components/reclaim-provider-verification-popup.css",
+      ),
+    );
+    const styleEl = document.createElement("style");
+    styleEl.id = "reclaim-popup-styles";
+    styleEl.textContent = await response.text();
+    const append = () => {
+      const parent = document.head || document.body;
+      if (parent) parent.appendChild(styleEl);
+      else setTimeout(append, 10);
+    };
+    append();
+  } catch (error) {
+    console.error("Failed to load Reclaim popup CSS:", error);
+  }
+}
 
-    handleProofGenerationSuccess: (requestHash, progress) => {
-      applyProgress(progress, incrementCompletedClaims);
-      updateStatusMessage(`Proof generated (${state.completedClaims}/${state.totalClaims})`);
-    },
-
-    handleProofGenerationFailed: (requestHash) => {
-      showError("Failed to generate proof. Please try again.");
-    },
-
-    handleProofSubmitted: () => {
-      state.proofSubmitted = true;
-      showSuccess();
-    },
-
-    handleProofSubmissionFailed: (error) => {
-      showError(`Failed to submit proof: ${error}`);
-    },
-  };
+async function loadHTMLTemplate() {
+  try {
+    const response = await fetch(
+      chrome.runtime.getURL(
+        "reclaim-browser-extension-sdk/content/components/reclaim-provider-verification-popup.html",
+      ),
+    );
+    return await response.text();
+  } catch (error) {
+    console.error("Failed to load Reclaim popup HTML template:", error);
+    return "";
+  }
 }

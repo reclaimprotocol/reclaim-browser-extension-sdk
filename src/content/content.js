@@ -522,11 +522,14 @@ class ReclaimContentScript {
         const useChromeScriptingPDR =
           !!this.providerData?.extensionConfig?.allowInjectionsViaChromeScripting;
         logger.info(
-          `[Content] PROVIDER_DATA_READY injection: allowInjectionsViaChromeScripting=${useChromeScriptingPDR}, hasScript=${!!data?.customInjection?.length}, providerId=${this.providerId}`,
+          `[Content] PROVIDER_DATA_READY injection: allowInjectionsViaChromeScripting=${useChromeScriptingPDR}, hasScript=${!!this.providerData?.customInjection?.length}, providerId=${this.providerId}`,
           "content.injection",
         );
         if (!useChromeScriptingPDR) {
-          this.setProviderInjectionScriptInLocalStorage(this.providerId, data?.customInjection);
+          this.setProviderInjectionScriptInLocalStorage(
+            this.providerId,
+            this.providerData?.customInjection,
+          );
         }
 
         if (!this.isFiltering) {
@@ -578,6 +581,7 @@ class ReclaimContentScript {
             this.description = data?.description || this.description;
             this.dataRequired = data?.dataRequired || this.dataRequired;
             this.sessionId = data?.sessionId || this.sessionId;
+            this.overlay = data?.overlay || this.overlay;
 
             const appendPopupLogic = () => {
               if (!document.body) {
@@ -586,9 +590,8 @@ class ReclaimContentScript {
               try {
                 this.verificationPopup = createProviderVerificationPopup(
                   this.providerName,
-                  this.description,
-                  this.dataRequired,
                   this.sessionId,
+                  this.overlay,
                 );
               } catch (e) {
                 return;
@@ -678,7 +681,7 @@ class ReclaimContentScript {
           // noop
         }
         if (this.verificationPopup) {
-          this.verificationPopup.handleProofGenerationFailed(data.requestHash);
+          this.verificationPopup.handleProofGenerationFailed(data.requestHash, data.userMessage);
         }
         logger.info("[Content] Proof generation failed", "content.proof");
         sendResponse({ success: true });
@@ -1099,7 +1102,13 @@ class ReclaimContentScript {
         method: String(rdObject?.method || "GET"),
         headers: rdObject?.headers || {},
         body: rdObject?.requestBody != null ? String(rdObject?.requestBody) : "",
-        extractedParams: rdObject?.extractedParams || {},
+        // Provider scripts pass their template values as `witnessParameters`
+        // (Steam: {{URL_steamId}}); newer ones use `extractedParams`, which wins.
+        // Without them the literal "{{URL_steamId}}" is replayed and the site 404s.
+        extractedParams: {
+          ...plainObject(rdObject?.witnessParameters),
+          ...plainObject(rdObject?.extractedParams),
+        },
       };
 
       // Minimal providerData-like criteria for createClaimObject
@@ -1507,6 +1516,8 @@ class ReclaimContentScript {
     try {
       localStorage.setItem(key, injectionScript);
       logger.info("[Content] Injection script stored in localStorage", "content.storage");
+      // The page loader may have already looked and found nothing.
+      window.postMessage({ action: "RECLAIM_INJECTION_SCRIPT_READY" }, window.location.origin);
     } catch (e) {
       localStorage.removeItem(key);
       logger.error(
@@ -1526,6 +1537,10 @@ class ReclaimContentScript {
     if (!this.builderMetadata) return;
     this.loginDetection?.stop();
     this.loginDetection = startLoginDetection(async ({ indicator, hasPassword }) => {
+      // The overlay asks the user to sign in only while a sign-in form is on
+      // the page; otherwise it keeps showing that the account is being checked.
+      if (hasPassword) this.verificationPopup?.showSignIn?.();
+      else this.verificationPopup?.showChecking?.();
       try {
         const resp = await chrome.runtime.sendMessage({
           action: MESSAGE_ACTIONS.REPORT_LOGIN_PROBE,
@@ -1570,3 +1585,7 @@ class ReclaimContentScript {
 
 const contentScript = new ReclaimContentScript();
 export default contentScript;
+
+function plainObject(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}

@@ -5,6 +5,7 @@ import { loggingHub } from "../utils/logger/LoggingHub";
 import { EVENT_TYPES } from "../utils/logger/constants";
 import { normalizeInjectionType } from "../utils/provider-normalization";
 import { addCspStrippingRule, removeCspStrippingRule } from "./cspRuleManager";
+import { overlayModel } from "../utils/overlay-model";
 import { CSP_RULE_MAX_LIFETIME_MS, TAB_TRANSITION_DELAY_MS } from "../utils/constants/config";
 import {
   BUILDER_EVENTS,
@@ -184,10 +185,16 @@ export async function startVerification(ctx, templateData) {
 
       ctx.managedTabs.add(tab.id);
 
-      const providerName = ctx.providerData?.name || "Default Provider";
-      const description = ctx.providerData?.description || "Default Description";
-      const dataRequired = ctx.providerData?.verificationConfig?.dataRequired || "Default Data";
+      const providerName = ctx.providerData?.name || "";
+      const description = ctx.providerData?.description || "";
+      const dataRequired = ctx.providerData?.verificationConfig?.dataRequired || "";
       const sessionId = ctx.sessionId || "unknown";
+      const overlay = overlayModel({
+        providerName,
+        logoUrl: ctx.providerData?.logoUrl,
+        loginUrl: ctx.providerData?.loginUrl,
+        theme: ctx.builder?.sessionMetadata?.theme ?? null,
+      });
 
       if (tab.id) {
         const popupMessage = {
@@ -199,6 +206,7 @@ export async function startVerification(ctx, templateData) {
             description,
             dataRequired,
             sessionId,
+            overlay,
           },
         };
 
@@ -280,7 +288,11 @@ export async function startVerification(ctx, templateData) {
   }
 }
 
-export async function failSession(ctx, errorMessage, requestHash, eventType) {
+/**
+ * @param {{reasonCode: string, title: string, userMessage?: string}} [problem] - what Builder
+ *   and the overlay are told; without it the failure is reported as a proof engine error.
+ */
+export async function failSession(ctx, errorMessage, requestHash, eventType, problem) {
   loggingHub.info(`[BACKGROUND] Failing session: ${errorMessage}`, "background.session", {
     eventType: eventType || EVENT_TYPES.RECLAIM_EXCEPTION,
   });
@@ -304,7 +316,11 @@ export async function failSession(ctx, errorMessage, requestHash, eventType) {
   // Builder reports terminal state through its direct API. Legacy sessions
   // retain their existing status update behaviour.
   if (ctx.builder) {
-    await submitBuilderFailure(ctx, "PROOF_ENGINE_ERROR", "Proof generation failed");
+    await submitBuilderFailure(
+      ctx,
+      problem?.reasonCode || "PROOF_ENGINE_ERROR",
+      problem?.title || "Proof generation failed",
+    );
   } else if (!ctx.isBuilderMode && ctx.sessionId) {
     try {
       await ctx.updateSessionStatus(
@@ -334,7 +350,11 @@ export async function failSession(ctx, errorMessage, requestHash, eventType) {
         action: ctx.MESSAGE_ACTIONS.PROOF_GENERATION_FAILED,
         source: ctx.MESSAGE_SOURCES.BACKGROUND,
         target: ctx.MESSAGE_SOURCES.CONTENT_SCRIPT,
-        data: { requestHash: requestHash, sessionId: ctx.sessionId },
+        data: {
+          requestHash: requestHash,
+          sessionId: ctx.sessionId,
+          userMessage: problem?.userMessage,
+        },
       })
       .catch((err) => {
         loggingHub.error(

@@ -210,7 +210,21 @@ function builderRecipeParameterNames(recipe) {
   };
   collectTemplateNames(recipe.initialUrl);
   collectTemplateNames(recipe.geoLocation);
-  for (const request of Array.isArray(recipe.requests) ? recipe.requests : []) {
+  // The provider script reads `Reclaim.parameters.<name>` directly; without
+  // these names a script-only recipe gets none of the session context it needs.
+  if (typeof recipe.jsUserScripts === "string") {
+    const script = recipe.jsUserScripts;
+    for (const match of script.matchAll(/\bparameters\??\.\s*([A-Za-z_$][\w$]*)/g))
+      names.add(match[1]);
+    for (const match of script.matchAll(/\bparameters\??\.?\[\s*["'`]([^"'`]+)["'`]\s*\]/g)) {
+      names.add(match[1]);
+    }
+  }
+  const requests = [
+    ...(Array.isArray(recipe.requests) ? recipe.requests : []),
+    ...(Array.isArray(recipe.allowedJsRequests) ? recipe.allowedJsRequests : []),
+  ];
+  for (const request of requests) {
     if (!request || typeof request !== "object" || Array.isArray(request)) continue;
     collectTemplateNames(request.url);
     collectTemplateNames(request.requestBodyTemplate);
@@ -418,7 +432,10 @@ export function builderRecipeToProviderData(recipe, providerOrdinal) {
 
   return {
     builderMode: true,
-    name: providerId,
+    // Display name from the bootstrap's provider summary. The id is never
+    // shown to the user; the overlay falls back to the sign-in site.
+    name: typeof recipe.provider?.name === "string" ? recipe.provider.name : "",
+    logoUrl: typeof recipe.provider?.logoUrl === "string" ? recipe.provider.logoUrl : "",
     loginUrl: initialUrl,
     resolvedVersion,
     geoLocation: typeof recipe.geoLocation === "string" ? recipe.geoLocation : "",

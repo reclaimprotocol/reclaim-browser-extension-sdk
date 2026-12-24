@@ -93,6 +93,28 @@ test("Builder session parameters outrank captures, while requestClaim values win
   );
 });
 
+test("passes session context the provider script reads, and nothing else", () => {
+  const recipe = {
+    requests: [],
+    allowedJsRequests: [{ url: "https://steamcommunity.com/inventory/{{URL_steamId}}" }],
+    jsUserScripts:
+      "const link = window.Reclaim.parameters.profilePageLink; const x = Reclaim.parameters?.['region'];",
+  };
+  assert.deepEqual(
+    builderTemplateParameters(
+      {},
+      {
+        profilePageLink: "https://steamcommunity.com/id/example/",
+        region: "eu",
+        unrelated: "private",
+        reclaimSessionId: "session",
+      },
+      recipe,
+    ),
+    { profilePageLink: "https://steamcommunity.com/id/example/", region: "eu" },
+  );
+});
+
 test("Builder explicit parameters persist when transitioning to another provider", () => {
   const explicit = { accountId: "session-account" };
   const first = builderProviderParameters(

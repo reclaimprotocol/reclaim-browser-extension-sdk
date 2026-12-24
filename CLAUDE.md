@@ -333,7 +333,7 @@ either way — and a half-imported, half-copied chain is harder to keep in locks
 one `attestor-parity.test.js` can diff end to end. That test runs on 5.1.1 (it skipped on 5.0.5), so the
 copies are now checked against the real attestor on every `npm test` rather than trusted.
 
-### attestor-core is pinned to `5.1.3` exactly — do not bump it casually
+### attestor-core is pinned to `5.2.0` exactly — do not bump it casually
 
 `@reclaimprotocol/attestor-core` is pinned **without `^`**. Two independent regressions in the 5.0.x/5.1.x
 line make several versions unusable, and neither fails at install time:
@@ -347,7 +347,8 @@ line make several versions unusable, and neither fails at install time:
 | 5.1.0-dev.1  | yes                      | yes (but a prerelease)  |
 | 5.1.0        | **no — 404**             | n/a                     |
 | 5.1.1        | yes                      | yes                     |
-| **5.1.3** ✅ | yes                      | **yes**                 |
+| 5.1.3        | yes                      | yes (old stwo encoding) |
+| **5.2.0** ✅ | yes                      | **yes**                 |
 
 - 5.1.0 dropped `browser/resources/attestor-browser.min.mjs` from the tarball (unpacked size
   2.64 MB → 1.02 MB) while still declaring `exports["./browser"]`, which
@@ -369,6 +370,13 @@ line make several versions unusable, and neither fails at install time:
 [attestor-zk-engine.test.js](src/utils/claim-creator/attestor-zk-engine.test.js) guards both: it asserts
 the pinned version ships the bundle and that the bundle references `DEFAULT_ZK_ENGINE`. **Run `npm test`
 after any attestor bump** — that test turns both regressions from a runtime failure into a test failure.
+
+- 5.2.0 pairs with zk-symmetric-crypto **5.1.7**, whose stwo fix (ec39743, "bind public inputs to
+  encryption traces") changed the proof encoding. The public attestor verifies only the new encoding,
+  so 5.1.3 clients get `invalid proof (ZK proof 0, startIdx N, record M)` on every stwo proof. 5.1.7's
+  download script still fetches the old prover (pinned commit 7e9026fd), so
+  [install-assets.js](src/scripts/install-assets.js) overwrites `browser-rpc/resources/stwo/s2circuits_bg.wasm`
+  with the package's own `lib/stwo` build. Drop that once a zk release downloads the new prover.
 
 **What a bump has to be checked against**, beyond that test — all of it re-verified for 5.1.3:
 

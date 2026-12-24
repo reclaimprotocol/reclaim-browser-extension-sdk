@@ -76,6 +76,16 @@ async function main() {
   console.log("[reclaim] copying circuits to public/browser-rpc/resources...");
   copyDir(zkResourcesDir, path.join(publicDir, "browser-rpc", "resources"));
 
+  // Replace the downloaded stwo WASM with the package-matched build: the
+  // download can lag the package and produce proofs the attestor rejects.
+  const packagedStwoWasm = path.join(zkPkgDir, "lib", "stwo", "s2circuits_bg.wasm");
+  if (fs.existsSync(packagedStwoWasm)) {
+    copyFile(
+      packagedStwoWasm,
+      path.join(publicDir, "browser-rpc", "resources", "stwo", "s2circuits_bg.wasm"),
+    );
+  }
+
   console.log("[reclaim] copying assets...");
   const targetBase = path.join(publicDir, "reclaim-browser-extension-sdk");
 

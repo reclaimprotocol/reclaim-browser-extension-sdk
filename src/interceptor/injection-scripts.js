@@ -1,4 +1,5 @@
 import { createPageLogger } from "./log-bridge";
+import { runProviderScript } from "./run-provider-script";
 
 // The window.Reclaim surface is installed at module scope, before the IIFE
 // below builds its own logger, so it needs one of its own.
@@ -255,162 +256,56 @@ try {
     }
   }
 
-  /**
-   * Execute the fetched injection script without eval
-   */
-  function executeInjectionScriptNoEval2(scriptContent, providerData) {
-    const finish = (ok) => {
-      if (!ok) return; /* dispatch success event */
-    };
-
-    // 1) Inline without nonce (Steam allows 'unsafe-inline')
-    try {
-      const inl = document.createElement("script");
-      inl.textContent = String(scriptContent);
-      (document.documentElement || document.head || document).insertBefore(
-        inl,
-        (document.documentElement || document.head).firstChild,
-      );
-      finish(true);
-      return;
-    } catch {}
-
-    // 2) Inline with page nonce
-    try {
-      const nonceEl = document.querySelector("script[nonce]");
-      const pageNonce = nonceEl?.nonce || nonceEl?.getAttribute?.("nonce") || "";
-      if (!pageNonce) throw new Error("No page nonce found");
-      const inl = document.createElement("script");
-      inl.nonce = pageNonce;
-      inl.textContent = String(scriptContent);
-      (document.documentElement || document.head || document).insertBefore(
-        inl,
-        (document.documentElement || document.head).firstChild,
-      );
-      finish(true);
-      return;
-    } catch {}
-
-    // 3) unsafe-eval fallback (Steam allows it)
-    try {
-      (0, eval)(String(scriptContent));
-      finish(true);
-      return;
-    } catch (e) {
-      debug.error("Injection failed:", e);
-      finish(false);
-    }
-  }
-
-  async function executeInjectionScriptNoEval(scriptContent, providerData) {
-    // 1) Try blob: URL (most robust without eval/inline)
-    const okBlob = await injectViaBlob(scriptContent);
-    if (okBlob) return;
-
-    // // 2) Try page nonce (only if present). Still brittle, but cheap to try.
-    const okNonce = await injectInlineWithNonce(scriptContent);
-    if (okNonce) return;
-
-    // 3) Last resort: ask the service worker to inject via chrome.scripting
-    try {
-      debug.info("Injected via chrome.scripting");
-    } catch (e) {
-      debug.error("All injection strategies failed", e);
-    }
-  }
-
-  function injectViaBlob(code) {
-    return new Promise((resolve) => {
-      try {
-        const blob = new Blob([code], { type: "text/javascript" });
-        const url = URL.createObjectURL(blob);
-
-        const s = document.createElement("script");
-        s.src = url;
-        s.async = false;
-
-        // If a page nonce exists, attach it (harmless if not needed)
-        const nonceEl = document.querySelector("script[nonce]");
-        const pageNonce = nonceEl?.nonce || nonceEl?.getAttribute?.("nonce") || "";
-        if (pageNonce) s.setAttribute("nonce", pageNonce);
-
-        s.onload = () => {
-          URL.revokeObjectURL(url);
-          resolve(true);
-        };
-        s.onerror = () => {
-          URL.revokeObjectURL(url);
-          resolve(false);
-        };
-
-        (document.head || document.documentElement).appendChild(s);
-      } catch {
-        resolve(false);
-      }
+  /** Runs the provider script with the first strategy the page allows. */
+  async function executeInjectionScriptNoEval(scriptContent) {
+    const strategy = await runProviderScript(scriptContent, {
+      onError: (error) => debug.error("Provider script threw:", error),
     });
+    if (strategy) debug.info(`Provider script ran via ${strategy}`);
+    else debug.error("Provider script blocked: the page's CSP allowed no injection strategy");
+    return strategy;
   }
 
-  function injectInlineWithNonce(code) {
-    return new Promise((resolve) => {
-      try {
-        const nonceEl = document.querySelector("script[nonce]");
-        const pageNonce = nonceEl?.nonce || nonceEl?.getAttribute?.("nonce") || "";
-        if (!pageNonce) return resolve(false);
-
-        // Inline + nonce (no reliable onload; we assume success if no sync error)
-        const s = document.createElement("script");
-        s.setAttribute("nonce", pageNonce);
-        s.textContent = String(code);
-
-        (document.head || document.documentElement).appendChild(s);
-
-        // Give the browser a tick; if CSP blocked it, you’ll usually see a console error.
-        setTimeout(() => resolve(true), 0);
-      } catch {
-        resolve(false);
-      }
-    });
-  }
-
-  /**
-   * Main function to load and execute injection script
-   */
+  // Once per document: the content script may announce the script after
+  // DOMContentLoaded already found nothing, and both paths land here. A
+  // signal that arrives mid-attempt is kept and retried once that attempt
+  // ends without running the script, so it is never dropped.
+  let injectionState = "idle";
+  let retryPending = false;
   async function loadAndExecuteInjectionScript() {
+    if (injectionState === "done") return;
+    if (injectionState === "loading") {
+      retryPending = true;
+      return;
+    }
+    injectionState = "loading";
+    retryPending = false;
     try {
-      // Try to get provider ID from localStorage first
       let providerId = getProviderIdFromStorage();
-      // const providerId = "8f8f3def-7864-4dae-890d-9e95c5e45bec"
-
-      // If not found in localStorage, try to get from extension
       if (!providerId) {
         debug.info("Provider ID not found in localStorage, requesting from extension...");
         providerId = await getProviderIdFromExtension();
       }
-
       if (!providerId) {
-        debug.error("Cannot load injection script: Provider ID not found");
+        debug.info("No provider ID yet; waiting for the content script");
         return;
       }
 
       const injectionScript = localStorage.getItem(
         `reclaimBrowserExtensionInjectionScript:${providerId}`,
       );
-
       if (!injectionScript) {
         debug.info("No injection script to execute");
         return;
       }
 
-      const providerData = {
-        providerId: providerId,
-        name: "Unknown Provider",
-      };
-
-      // Execute the fetched script
-      // executeInjectionScript(injectionScript, providerData);
-      executeInjectionScriptNoEval(injectionScript, providerData);
+      injectionState = "done";
+      await executeInjectionScriptNoEval(injectionScript);
     } catch (error) {
       debug.error("Error in loadAndExecuteInjectionScript:", error);
+    } finally {
+      if (injectionState === "loading") injectionState = "idle";
+      if (retryPending && injectionState === "idle") loadAndExecuteInjectionScript();
     }
   }
 
@@ -419,6 +314,13 @@ try {
    * Waits for DOM to be ready before executing
    */
   function initializeInjectionLoader() {
+    // The content script stores the script once the background answers, which
+    // can be after DOMContentLoaded on the first page of a session.
+    window.addEventListener("message", (event) => {
+      if (event.source === window && event.data?.action === "RECLAIM_INJECTION_SCRIPT_READY") {
+        loadAndExecuteInjectionScript();
+      }
+    });
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", loadAndExecuteInjectionScript);
     } else {
