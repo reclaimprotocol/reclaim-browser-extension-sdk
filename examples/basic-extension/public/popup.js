@@ -1,68 +1,42 @@
 import { reclaimExtensionSDK } from "./reclaim-browser-extension-sdk/ReclaimExtensionSDK.bundle.js";
 
 const $ = (id) => document.getElementById(id);
-
 let request = null;
 
-// Extra signals around start
-console.log("[popup] SDK object", reclaimExtensionSDK);
-console.log("[popup] Start button bound");
+function show(text, kind = "") {
+  const el = $("status");
+  el.textContent = text;
+  el.className = kind;
+  el.setAttribute("role", kind === "err" ? "alert" : "status");
+}
 
-document.getElementById("startBtn").addEventListener("click", async () => {
-  console.log("[popup] Start clicked");
+$("startBtn").addEventListener("click", async () => {
+  const url = $("url").value.trim();
+  if (!url.includes("api=2")) {
+    show("That isn't a Builder link (it must contain api=2).", "err");
+    return;
+  }
   try {
-    const appId = $("appId").value.trim();
-    const appSecret = $("appSecret").value.trim();
-    const providerId = $("providerId").value.trim();
-    const callbackUrl = $("callbackUrl").value.trim();
-
-    console.log({ appId, appSecret, providerId, callbackUrl });
-
-    if (!appId || !appSecret || !providerId) {
-      console.error("Fill appId, appSecret, providerId");
-      return;
-    }
-
-    request = await reclaimExtensionSDK.init(appId, appSecret, providerId, {
-      extensionID: "giclhcgjpilblajdkdkdboobjpaoanlk",
-
-      // Full local logging while developing. Defaults are consoleEnabled:false
-      // and logLevel:"INFO" because a consumer extension ships to end users.
-      // Applied first inside init(), so session-init and provider-fetch logs
-      // are captured too. Read them in: chrome://extensions → "service worker"
-      // (background), "Inspect views: offscreen/offscreen.html" (offscreen),
-      // and the provider tab's console (content script + interceptor).
-      logConfig: {
-        logLevel: "DEBUG",
-        consoleEnabled: true,
-      },
+    show("Starting…");
+    request = reclaimExtensionSDK.fromVerificationUrl(url, {
+      logConfig: { logLevel: "DEBUG", consoleEnabled: true },
     });
-
-    console.log("[popup] request", request);
-    if (callbackUrl) {
-      request.setAppCallbackUrl(callbackUrl);
-    }
-    
-    request.setParams({ demo: "1" });
-    request.setContext("0x0", "popup demo");
-
-    request.on("started", ({ sessionId }) => console.log("started", sessionId));
-    request.on("completed", (proofs) => console.log("completed", proofs));
-    request.on("error", (err) => console.log("error", err?.message || String(err)));
-
+    request.on("started", ({ sessionId }) => show(`Started session ${sessionId}. Finish in the Steam tab.`));
+    request.on("error", (err) => show(`Error: ${err?.message || String(err)}`, "err"));
     const proofs = await request.startVerification();
-    console.log("completed (promise)", proofs);
+    console.log("[demo] proofs", proofs);
+    show(`Verified. ${Array.isArray(proofs) ? proofs.length : 1} proof(s) submitted to Builder.`, "ok");
   } catch (e) {
     console.error(e);
-    console.log("error", e?.message || String(e));
+    show(`Error: ${e?.message || String(e)}`, "err");
   }
 });
 
-document.getElementById("cancelBtn").addEventListener("click", async () => {
+$("cancelBtn").addEventListener("click", async () => {
   try {
     if (request) await request.cancel();
-    console.log("cancel requested");
+    show("Cancelled.");
   } catch (e) {
-    console.log("cancel error", e?.message || String(e));
+    show(`Cancel failed: ${e?.message || String(e)}`, "err");
   }
 });
