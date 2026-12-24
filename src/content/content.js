@@ -587,8 +587,6 @@ class ReclaimContentScript {
               try {
                 this.verificationPopup = createProviderVerificationPopup(
                   this.providerName,
-                  this.description,
-                  this.dataRequired,
                   this.sessionId,
                   this.overlay,
                 );

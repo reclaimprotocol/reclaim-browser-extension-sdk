@@ -4,7 +4,10 @@
  * Pages differ in what their Content-Security-Policy lets through, so each
  * strategy is tried in turn and checked: a blocked `<script>` neither throws
  * nor runs. Inline strategies set a sentinel before the provider code, so a
- * script that ran and then threw is not run a second time.
+ * script that ran and then threw is not run a second time. The sentinel goes
+ * after the script's directive prologue (e.g. "use strict"), which only counts
+ * at the very start of a script, and without a newline of its own, so line
+ * numbers in provider stack traces don't shift.
  *
  * 1. `blob:` URL (`onload` fires only if it ran).
  * 2. Inline with the page's nonce.
@@ -21,7 +24,7 @@ export async function runProviderScript(code, env = {}) {
   const doc = env.document || win.document;
   const source = String(code);
   const sentinel = `__reclaimProviderScriptRan_${Math.random().toString(36).slice(2)}`;
-  const marked = `window[${JSON.stringify(sentinel)}] = true;\n${source}`;
+  const marked = withSentinel(source, `window[${JSON.stringify(sentinel)}] = true;`);
   const parent = () => doc.head || doc.documentElement;
   const pageNonce = () => {
     const el = doc.querySelector("script[nonce]");
@@ -76,4 +79,17 @@ export async function runProviderScript(code, env = {}) {
     }
     return !!win[sentinel];
   }
+}
+
+/**
+ * Inserts `statement` after the leading directive prologue of `source`: the
+ * comments, whitespace and string-literal directives (`"use strict";`) that
+ * precede the first real statement. Prepending it would turn the directives
+ * into plain expressions and silently drop strict mode.
+ */
+export function withSentinel(source, statement) {
+  const prologue =
+    /^(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1[ \t]*(?:;|(?=\r?\n)))*/;
+  const end = source.match(prologue)[0].length;
+  return source.slice(0, end) + statement + source.slice(end);
 }

@@ -16,7 +16,6 @@ const BUILDER_PALETTES = {
     muted: "rgba(18,18,18,0.59)",
     border: "#E6E6EE",
     accent: "#0000EE",
-    onAccent: "#FFFFFF",
     success: "#2C5F18",
     danger: "#8A0F4A",
   },
@@ -26,7 +25,6 @@ const BUILDER_PALETTES = {
     muted: "rgba(204,204,255,0.57)",
     border: "rgba(204,204,255,0.14)",
     accent: "#6666FF",
-    onAccent: "#FFFFFF",
     success: "#9BE38A",
     danger: "#FF9EC4",
   },
@@ -52,7 +50,6 @@ export function overlayModel({ providerName, logoUrl, loginUrl, theme } = {}) {
   return {
     title: text(providerName) || `Verify your ${site} account`,
     logoUrl: httpsUrl(logoUrl),
-    host,
     stages: {
       gettingStarted: stage("gettingStarted", "Sign in to continue", `Sign in to ${site}.`),
       looking: stage("lookingForInformation", "Checking your account", "Keep this tab open."),
@@ -84,7 +81,6 @@ function palette(clientTheme) {
     muted: argbToCss(colors.onCardColor, 0.6) || base.muted,
     border: pick(colors.parameterStyle?.dividerColor, base.border),
     accent: pick(colors.colorScheme?.themeColor, base.accent),
-    onAccent: pick(colors.consentContinueButtonTheme?.foregroundColor, base.onAccent),
     success: base.success,
     danger: base.danger,
     chip: argbToCss(colors.sessionChipSurfaceColor) || "",

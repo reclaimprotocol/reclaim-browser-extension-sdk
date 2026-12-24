@@ -10,16 +10,9 @@ import { shortSessionId } from "../../utils/session-display.js";
  * reach the DOM through textContent or element properties.
  *
  * The footer shows a short session id for support; clicking it copies the
- * full id. `description` and `dataRequired` stay in the signature for
- * existing callers.
+ * full id.
  */
-export function createProviderVerificationPopup(
-  providerName,
-  description,
-  dataRequired,
-  sessionId,
-  overlay,
-) {
+export function createProviderVerificationPopup(providerName, sessionId, overlay) {
   const model = overlay || overlayModel({ providerName });
   loadCSS();
 
@@ -87,7 +80,6 @@ export function createProviderVerificationPopup(
       muted: palette.muted,
       border: palette.border,
       accent: palette.accent,
-      "on-accent": palette.onAccent,
       success: palette.success,
       danger: palette.danger,
       chip: palette.chip,
