@@ -206,21 +206,26 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 16px;
+  padding: 8px 12px 8px 16px;
   border-top: 1px solid var(--rcx-border);
   font-family: var(--rcx-mono);
   font-size: 10px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0;
   color: var(--rcx-muted);
 }
 
 #reclaim-protocol-popup .reclaim-session-id {
   margin-left: auto;
-  padding: 2px 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  white-space: nowrap;
+  padding: 2px 6px;
   border: 1px solid transparent;
   border-radius: var(--rcx-radius);
-  background: none;
-  color: inherit;
+  background: var(--rcx-chip, none);
+  color: var(--rcx-on-chip, inherit);
   font: inherit;
   letter-spacing: inherit;
   cursor: copy;
@@ -231,6 +236,19 @@
   border-color: var(--rcx-border);
   color: var(--rcx-text);
   outline: none;
+}
+
+#reclaim-protocol-popup .reclaim-footer-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#reclaim-protocol-popup .reclaim-session-lock {
+  width: 10px;
+  height: 10px;
+  flex: none;
 }
 
 #reclaim-protocol-popup .reclaim-footer-mark {

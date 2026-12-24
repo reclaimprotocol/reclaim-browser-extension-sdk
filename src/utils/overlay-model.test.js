@@ -25,6 +25,36 @@ describe("overlayModel", () => {
     assert.equal(overlayModel({ logoUrl: "javascript:alert(1)" }).logoUrl, "");
   });
 
+  it("reads light colours from clientTheme.theme, Builder's default theme key", () => {
+    const { palette } = overlayModel({
+      theme: {
+        clientTheme: {
+          themeMode: "light",
+          theme: {
+            cardColor: 0xffffffff,
+            onCardColor: 0xff0e1a1b,
+            colorScheme: { themeColor: 0xff1f3a31 },
+            sessionChipSurfaceColor: 0xffeef2f4,
+            sessionChipOnSurfaceColor: 0xb30e1a1b,
+          },
+        },
+      },
+    });
+    assert.equal(palette.accent, "rgba(31,58,49,1)");
+    assert.equal(palette.text, "rgba(14,26,27,1)");
+    assert.equal(palette.chip, "rgba(238,242,244,1)");
+  });
+
+  it("falls back to clientTheme.theme in dark mode without a darkTheme", () => {
+    const { palette } = overlayModel({
+      theme: {
+        clientTheme: { themeMode: "dark", theme: { colorScheme: { themeColor: 0xff1f3a31 } } },
+      },
+    });
+    assert.equal(palette.mode, "dark");
+    assert.equal(palette.accent, "rgba(31,58,49,1)");
+  });
+
   it("takes stage copy and colours from the session theme", () => {
     const model = overlayModel({
       providerName: "Steam",

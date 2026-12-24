@@ -29,14 +29,19 @@
 
 <div class="reclaim-popup-footer">
   <span class="reclaim-footer-mark" aria-hidden="true"></span>
-  <span>Secured by Reclaim Protocol</span>
+  <span class="reclaim-footer-text">Secured by Reclaim Protocol</span>
   <button
     type="button"
     class="reclaim-session-id"
     data-slot="session"
     title="Copy session ID"
+    aria-label="Copy session ID"
     hidden
   >
-    Session <span data-slot="session-short"></span>
+    <svg class="reclaim-session-lock" viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.5" />
+    </svg>
+    <span data-slot="session-short"></span>
   </button>
 </div>

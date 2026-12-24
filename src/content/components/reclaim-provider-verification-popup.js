@@ -90,6 +90,8 @@ export function createProviderVerificationPopup(
       "on-accent": palette.onAccent,
       success: palette.success,
       danger: palette.danger,
+      chip: palette.chip,
+      "on-chip": palette.onChip,
     };
     for (const [name, value] of Object.entries(vars)) {
       if (typeof value === "string" && value) popup.style.setProperty(`--rcx-${name}`, value);
@@ -132,7 +134,9 @@ export function createProviderVerificationPopup(
         await navigator.clipboard.writeText(sessionId);
         label.textContent = "copied";
       } catch {
-        label.textContent = sessionId;
+        // Clipboard blocked: keep the chip on one line; the full id shows on hover.
+        button.title = sessionId;
+        label.textContent = "copy blocked";
       }
       setTimeout(() => (label.textContent = short), 1500);
     });

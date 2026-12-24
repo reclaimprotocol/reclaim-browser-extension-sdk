@@ -71,7 +71,10 @@ export function overlayModel({ providerName, logoUrl, loginUrl, theme } = {}) {
 function palette(clientTheme) {
   const mode = clientTheme.themeMode === "dark" ? "dark" : "light";
   const base = BUILDER_PALETTES[mode];
-  const colors = (mode === "dark" ? clientTheme.darkTheme : clientTheme.lightTheme) || {};
+  // Builder's VerificationClientTheme keeps the light (default) colours under
+  // `theme` and the dark variant under `darkTheme`; there is no `lightTheme`.
+  const colors =
+    (mode === "dark" ? clientTheme.darkTheme || clientTheme.theme : clientTheme.theme) || {};
   const pick = (value, fallback) => argbToCss(value) || fallback;
   return {
     mode,
@@ -84,6 +87,8 @@ function palette(clientTheme) {
     onAccent: pick(colors.consentContinueButtonTheme?.foregroundColor, base.onAccent),
     success: base.success,
     danger: base.danger,
+    chip: argbToCss(colors.sessionChipSurfaceColor) || "",
+    onChip: argbToCss(colors.sessionChipOnSurfaceColor) || "",
   };
 }
 
