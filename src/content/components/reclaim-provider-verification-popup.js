@@ -1,4 +1,5 @@
 import { overlayModel } from "../../utils/overlay-model.js";
+import { shortSessionId } from "../../utils/session-display.js";
 
 /**
  * The in-page verification overlay.
@@ -8,8 +9,9 @@ import { overlayModel } from "../../utils/overlay-model.js";
  * (an older background) the overlay builds one from `providerName`. All values
  * reach the DOM through textContent or element properties.
  *
- * `description`, `dataRequired` and `sessionId` stay in the signature for
- * existing callers; the overlay shows no raw ids.
+ * The footer shows a short session id for support; clicking it copies the
+ * full id. `description` and `dataRequired` stay in the signature for
+ * existing callers.
  */
 export function createProviderVerificationPopup(
   providerName,
@@ -104,6 +106,7 @@ export function createProviderVerificationPopup(
       logo.hidden = false;
       logo.addEventListener("error", () => (logo.hidden = true), { once: true });
     }
+    renderSessionId();
     slot("intro-title").textContent = model.stages.gettingStarted.title;
     slot("intro-subtitle").textContent = model.stages.gettingStarted.subtitle;
     const steps = slot("steps");
@@ -112,6 +115,24 @@ export function createProviderVerificationPopup(
       item.textContent = step;
       steps.appendChild(item);
     }
+  }
+
+  function renderSessionId() {
+    const button = slot("session");
+    const short = shortSessionId(sessionId);
+    if (!button || !short || sessionId === "unknown") return;
+    slot("session-short").textContent = short;
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      const label = slot("session-short");
+      try {
+        await navigator.clipboard.writeText(sessionId);
+        label.textContent = "copied";
+      } catch {
+        label.textContent = sessionId;
+      }
+      setTimeout(() => (label.textContent = short), 1500);
+    });
   }
 
   function setStatus({ title, subtitle, indicator, bar }) {

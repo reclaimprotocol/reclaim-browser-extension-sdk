@@ -240,6 +240,25 @@
   color: var(--rcx-muted);
 }
 
+#reclaim-protocol-popup .reclaim-session-id {
+  margin-left: auto;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--rcx-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: copy;
+}
+
+#reclaim-protocol-popup .reclaim-session-id:hover,
+#reclaim-protocol-popup .reclaim-session-id:focus-visible {
+  border-color: var(--rcx-border);
+  color: var(--rcx-text);
+  outline: none;
+}
+
 #reclaim-protocol-popup .reclaim-footer-mark {
   width: 6px;
   height: 6px;
