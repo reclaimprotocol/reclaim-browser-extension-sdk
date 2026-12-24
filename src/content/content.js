@@ -1536,6 +1536,10 @@ class ReclaimContentScript {
     if (!this.builderMetadata) return;
     this.loginDetection?.stop();
     this.loginDetection = startLoginDetection(async ({ indicator, hasPassword }) => {
+      // The overlay asks the user to sign in only while a sign-in form is on
+      // the page; otherwise it keeps showing that the account is being checked.
+      if (hasPassword) this.verificationPopup?.showSignIn?.();
+      else this.verificationPopup?.showChecking?.();
       try {
         const resp = await chrome.runtime.sendMessage({
           action: MESSAGE_ACTIONS.REPORT_LOGIN_PROBE,

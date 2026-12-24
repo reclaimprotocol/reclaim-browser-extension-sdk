@@ -1,5 +1,5 @@
 /**
- * What the in-page verification overlay shows: provider identity, steps,
+ * What the in-page verification overlay shows: provider identity,
  * per-stage copy and colours. Pure, so the background can build it once and
  * the content script only renders it.
  *
@@ -53,7 +53,6 @@ export function overlayModel({ providerName, logoUrl, loginUrl, theme } = {}) {
     title: text(providerName) || `Verify your ${site} account`,
     logoUrl: httpsUrl(logoUrl),
     host,
-    steps: [`Sign in to ${site} in this tab`, "Keep this tab open while your account is checked"],
     stages: {
       gettingStarted: stage("gettingStarted", "Sign in to continue", `Sign in to ${site}.`),
       looking: stage("lookingForInformation", "Checking your account", "Keep this tab open."),

@@ -129,36 +129,6 @@
   color: var(--rcx-muted);
 }
 
-#reclaim-protocol-popup .reclaim-steps-list {
-  list-style: none;
-  counter-reset: reclaim-step;
-  margin-top: 12px;
-  display: grid;
-  gap: 8px;
-}
-
-#reclaim-protocol-popup .reclaim-steps-list li {
-  counter-increment: reclaim-step;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-
-#reclaim-protocol-popup .reclaim-steps-list li::before {
-  content: counter(reclaim-step);
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  font-family: var(--rcx-mono);
-  font-size: 11px;
-  border: 1px solid var(--rcx-border);
-  border-radius: var(--rcx-radius);
-  color: var(--rcx-accent);
-}
-
 #reclaim-protocol-popup .reclaim-status-row {
   display: flex;
   align-items: flex-start;
@@ -182,6 +152,10 @@
 #reclaim-protocol-popup .reclaim-status-indicator[data-state="working"] {
   border-top-color: var(--rcx-accent);
   animation: reclaim-spin 0.8s linear infinite;
+}
+
+#reclaim-protocol-popup .reclaim-status-indicator[data-state="sign-in"] {
+  border-color: var(--rcx-accent);
 }
 
 #reclaim-protocol-popup .reclaim-status-indicator[data-state="success"] {

@@ -5,7 +5,7 @@ import { shortSessionId } from "../../utils/session-display.js";
  * The in-page verification overlay.
  *
  * `overlay` is the model the background builds (`utils/overlay-model.js`):
- * provider name and logo, steps, per-stage copy and theme colours. Without it
+ * provider name and logo, per-stage copy and theme colours. Without it
  * (an older background) the overlay builds one from `providerName`. All values
  * reach the DOM through textContent or element properties.
  *
@@ -42,6 +42,8 @@ export function createProviderVerificationPopup(
   return {
     element: popup,
     showLoader,
+    showSignIn,
+    showChecking,
     updateStatusMessage,
     showSuccess,
     showError,
@@ -108,14 +110,14 @@ export function createProviderVerificationPopup(
       logo.addEventListener("error", () => (logo.hidden = true), { once: true });
     }
     renderSessionId();
-    slot("intro-title").textContent = model.stages.gettingStarted.title;
-    slot("intro-subtitle").textContent = model.stages.gettingStarted.subtitle;
-    const steps = slot("steps");
-    for (const step of model.steps) {
-      const item = document.createElement("li");
-      item.textContent = step;
-      steps.appendChild(item);
-    }
+    // No steps list: the overlay starts by checking, and asks the user to
+    // sign in only when the page actually shows a sign-in form (showSignIn).
+    applyStatus({
+      title: model.stages.looking.title,
+      subtitle: model.stages.looking.subtitle,
+      indicator: "working",
+      bar: "working",
+    });
   }
 
   function renderSessionId() {
@@ -136,22 +138,50 @@ export function createProviderVerificationPopup(
     });
   }
 
-  function setStatus({ title, subtitle, indicator, bar }) {
-    ready.then(() => {
-      const section = slot("status-section");
-      if (!section) return;
-      slot("steps-section").hidden = true;
-      section.hidden = false;
-      slot("status-title").textContent = title;
-      if (subtitle !== undefined) slot("status-subtitle").textContent = subtitle;
-      slot("indicator").dataset.state = indicator;
-      const barEl = slot("bar");
-      barEl.dataset.state = bar;
-      updateProgressBar();
+  function applyStatus({ title, subtitle, indicator, bar }) {
+    const section = slot("status-section");
+    if (!section) return;
+    section.hidden = false;
+    slot("status-title").textContent = title;
+    if (subtitle !== undefined) slot("status-subtitle").textContent = subtitle;
+    slot("indicator").dataset.state = indicator;
+    const barEl = slot("bar");
+    barEl.dataset.state = bar;
+    updateProgressBar();
+  }
+
+  function setStatus(status) {
+    ready.then(() => applyStatus(status));
+  }
+
+  // Sign-in prompt and the "checking" state swap back and forth with the
+  // login probe; once a claim is underway (or done) neither may override it.
+  let phase = "looking";
+
+  function showSignIn() {
+    if (phase !== "looking" && phase !== "sign-in") return;
+    phase = "sign-in";
+    setStatus({
+      title: model.stages.gettingStarted.title,
+      subtitle: model.stages.gettingStarted.subtitle,
+      indicator: "sign-in",
+      bar: "idle",
+    });
+  }
+
+  function showChecking() {
+    if (phase !== "sign-in") return;
+    phase = "looking";
+    setStatus({
+      title: model.stages.looking.title,
+      subtitle: model.stages.looking.subtitle,
+      indicator: "working",
+      bar: "working",
     });
   }
 
   function showLoader(message) {
+    phase = "working";
     setStatus({
       title: model.stages.validating.title,
       subtitle: message || model.stages.validating.subtitle,
@@ -161,6 +191,7 @@ export function createProviderVerificationPopup(
   }
 
   function showSuccess() {
+    phase = "done";
     state.completedClaims = Math.max(state.completedClaims, state.totalClaims);
     setStatus({
       title: model.stages.complete.title,
@@ -171,6 +202,7 @@ export function createProviderVerificationPopup(
   }
 
   function showError(message) {
+    phase = "done";
     setStatus({
       title: model.stages.failed.title,
       subtitle: message || model.stages.failed.subtitle,
@@ -196,6 +228,11 @@ export function createProviderVerificationPopup(
       bar.dataset.indeterminate = "false";
       bar.style.width = done ? "100%" : `${Math.max(8, (completed / state.totalClaims) * 100)}%`;
       counter.textContent = state.totalClaims > 1 ? `${completed}/${state.totalClaims}` : "";
+    } else if (bar.dataset.state === "idle") {
+      // Waiting for the user to sign in: nothing is in progress yet.
+      bar.dataset.indeterminate = "false";
+      bar.style.width = "0";
+      counter.textContent = "";
     } else {
       bar.dataset.indeterminate = done ? "false" : "true";
       bar.style.width = done ? "100%" : "";

@@ -11,10 +11,8 @@ describe("overlayModel", () => {
     });
     assert.equal(model.title, "Reclaim Protocol: Steam User Inventory");
     assert.equal(model.logoUrl, "https://cdn.example/steam.png");
-    assert.deepEqual(model.steps, [
-      "Sign in to steamcommunity.com in this tab",
-      "Keep this tab open while your account is checked",
-    ]);
+    assert.equal(model.steps, undefined, "the overlay shows no steps list");
+    assert.equal(model.stages.gettingStarted.subtitle, "Sign in to steamcommunity.com.");
     assert.ok(!JSON.stringify(model).includes("Dashboard"));
   });
 
