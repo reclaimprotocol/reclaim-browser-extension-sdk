@@ -86,10 +86,16 @@ export async function runProviderScript(code, env = {}) {
  * comments, whitespace and string-literal directives (`"use strict";`) that
  * precede the first real statement. Prepending it would turn the directives
  * into plain expressions and silently drop strict mode.
+ *
+ * A directive ends at `;`, a line break or the end of the script, and may be
+ * followed on its line by a comment. A prologue that runs to the end of the
+ * script gets the statement on a new line, so a trailing `//` comment or an
+ * unterminated directive cannot swallow it.
  */
 export function withSentinel(source, statement) {
   const prologue =
-    /^(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1[ \t]*(?:;|(?=\r?\n)))*/;
+    /^(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1(?:[ \t]|\/\*[^\n]*?\*\/)*(?:;|\/\/[^\n]*|(?=\r?\n|$)))*/;
   const end = source.match(prologue)[0].length;
+  if (end > 0 && end === source.length) return source + "\n" + statement;
   return source.slice(0, end) + statement + source.slice(end);
 }

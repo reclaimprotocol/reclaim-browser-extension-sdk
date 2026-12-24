@@ -76,13 +76,8 @@ async function main() {
   console.log("[reclaim] copying circuits to public/browser-rpc/resources...");
   copyDir(zkResourcesDir, path.join(publicDir, "browser-rpc", "resources"));
 
-  // The stwo prover must match the attestor's verifier, which follows the
-  // installed package version. The downloaded resources come from a pinned
-  // commit that can lag behind it (zk-symmetric-crypto 5.1.7 downloads the
-  // pre-ec39743 prover, whose proofs the attestor rejects as "invalid proof"),
-  // and a resources/ folder from an earlier install is never refreshed. The
-  // package's own lib/stwo build is the version it was published with, and its
-  // JS bindings are the same as resources/stwo's, so its WASM replaces the copy.
+  // Replace the downloaded stwo WASM with the package-matched build: the
+  // download can lag the package and produce proofs the attestor rejects.
   const packagedStwoWasm = path.join(zkPkgDir, "lib", "stwo", "s2circuits_bg.wasm");
   if (fs.existsSync(packagedStwoWasm)) {
     copyFile(

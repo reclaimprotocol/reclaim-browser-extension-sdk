@@ -264,52 +264,46 @@ try {
     return strategy;
   }
 
-  /**
-   * Main function to load and execute injection script
-   */
+  // Once per document: the content script may announce the script after
+  // DOMContentLoaded already found nothing, and both paths land here. A
+  // signal that arrives mid-attempt is kept and retried once that attempt
+  // ends without running the script, so it is never dropped.
   let injectionState = "idle";
+  let retryPending = false;
   async function loadAndExecuteInjectionScript() {
-    // Once per document: the content script may announce the script after
-    // DOMContentLoaded already found nothing, and both paths land here.
-    if (injectionState !== "idle") return;
+    if (injectionState === "done") return;
+    if (injectionState === "loading") {
+      retryPending = true;
+      return;
+    }
     injectionState = "loading";
+    retryPending = false;
     try {
-      // Try to get provider ID from localStorage first
       let providerId = getProviderIdFromStorage();
-      // const providerId = "8f8f3def-7864-4dae-890d-9e95c5e45bec"
-
-      // If not found in localStorage, try to get from extension
       if (!providerId) {
         debug.info("Provider ID not found in localStorage, requesting from extension...");
         providerId = await getProviderIdFromExtension();
       }
-
       if (!providerId) {
-        debug.error("Cannot load injection script: Provider ID not found");
+        debug.info("No provider ID yet; waiting for the content script");
         return;
       }
 
       const injectionScript = localStorage.getItem(
         `reclaimBrowserExtensionInjectionScript:${providerId}`,
       );
-
       if (!injectionScript) {
         debug.info("No injection script to execute");
-        injectionState = "idle";
         return;
       }
 
-      const providerData = {
-        providerId: providerId,
-        name: "Unknown Provider",
-      };
-
-      // Execute the fetched script
-      // executeInjectionScript(injectionScript, providerData);
       injectionState = "done";
-      await executeInjectionScriptNoEval(injectionScript, providerData);
+      await executeInjectionScriptNoEval(injectionScript);
     } catch (error) {
       debug.error("Error in loadAndExecuteInjectionScript:", error);
+    } finally {
+      if (injectionState === "loading") injectionState = "idle";
+      if (retryPending && injectionState === "idle") loadAndExecuteInjectionScript();
     }
   }
 

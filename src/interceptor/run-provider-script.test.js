@@ -98,13 +98,14 @@ describe("runProviderScript", () => {
   });
 
   it('keeps a leading "use strict" directive in force on the inline and eval paths', async () => {
-    const code = `// provider
-"use strict";
-window.strict = (function () { return this === undefined; })();`;
-    for (const csp of [{ unsafeInline: true }, { unsafeEval: true }]) {
-      const win = page(csp);
-      assert.ok(await runProviderScript(code, { window: win, document: win.document }));
-      assert.equal(win.strict, true, JSON.stringify(csp));
+    const body = `\nwindow.strict = (function () { return this === undefined; })();`;
+    for (const directive of ['// provider\n"use strict";', '"use strict" // why']) {
+      for (const csp of [{ unsafeInline: true }, { unsafeEval: true }]) {
+        const win = page(csp);
+        const code = directive + body;
+        assert.ok(await runProviderScript(code, { window: win, document: win.document }));
+        assert.equal(win.strict, true, `${directive} ${JSON.stringify(csp)}`);
+      }
     }
   });
 
@@ -116,6 +117,16 @@ window.strict = (function () { return this === undefined; })();`;
     );
     assert.equal(withSentinel("run();", "S;"), "S;run();");
     assert.equal(withSentinel('"not a directive" + x;', "S;"), 'S;"not a directive" + x;');
+    assert.equal(
+      withSentinel('"use strict" // why\nrun();', "S;"),
+      '"use strict" // why\nS;run();',
+    );
+    assert.equal(
+      withSentinel('"use strict" /* why */;run();', "S;"),
+      '"use strict" /* why */;S;run();',
+    );
+    assert.equal(withSentinel('"use strict"', "S;"), '"use strict"\nS;');
+    assert.equal(withSentinel('"use strict" // only', "S;"), '"use strict" // only\nS;');
   });
 
   it("reports null when the CSP blocks every strategy", async () => {
