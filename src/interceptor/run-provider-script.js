@@ -93,9 +93,58 @@ export async function runProviderScript(code, env = {}) {
  * unterminated directive cannot swallow it.
  */
 export function withSentinel(source, statement) {
-  const prologue =
-    /^(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1(?:[ \t]|\/\*[^\n]*?\*\/)*(?:;|\/\/[^\n]*|(?=\r?\n|$)))*/;
-  const end = source.match(prologue)[0].length;
-  if (end > 0 && end === source.length) return source + "\n" + statement;
+  // A single forward scan rather than a regex: provider scripts are
+  // third-party input, and an alternation of comments and strings backtracks
+  // badly on inputs like many repeated "/**/" (CodeQL js/redos).
+  const n = source.length;
+  const isSpace = (c) => c === " " || c === "\t" || c === "\n" || c === "\r" || /\s/.test(c);
+  const lineEnd = (from) => {
+    const at = source.indexOf("\n", from);
+    return at === -1 ? n : at;
+  };
+  // Index past whitespace and comments from `from`, or -1 at an unterminated
+  // block comment. With `sameLine`, stops at a line break.
+  const skipTrivia = (from, sameLine) => {
+    let i = from;
+    while (i < n) {
+      const c = source[i];
+      if (sameLine ? c === " " || c === "\t" : isSpace(c)) i++;
+      else if (source.startsWith("/*", i)) {
+        const close = source.indexOf("*/", i + 2);
+        if (close === -1) return -1;
+        i = close + 2;
+      } else if (!sameLine && source.startsWith("//", i)) i = lineEnd(i);
+      else break;
+    }
+    return i;
+  };
+  // Index past a string-literal directive starting at `from`, or -1.
+  const directiveEnd = (from) => {
+    const quote = source[from];
+    let i = from + 1;
+    while (i < n && source[i] !== quote) {
+      if (source[i] === "\n") return -1;
+      i += source[i] === "\\" ? 2 : 1;
+    }
+    if (i >= n) return -1;
+    i = skipTrivia(i + 1, true);
+    if (i === -1) return -1;
+    if (source[i] === ";") return i + 1;
+    if (source.startsWith("//", i)) return lineEnd(i);
+    if (i === n || source[i] === "\n" || source[i] === "\r") return i;
+    return -1;
+  };
+
+  let end = 0;
+  for (;;) {
+    const next = skipTrivia(end, false);
+    if (next === -1) break;
+    end = next;
+    if (source[end] !== '"' && source[end] !== "'") break;
+    const after = directiveEnd(end);
+    if (after === -1) break;
+    end = after;
+  }
+  if (end > 0 && end === n) return source + "\n" + statement;
   return source.slice(0, end) + statement + source.slice(end);
 }

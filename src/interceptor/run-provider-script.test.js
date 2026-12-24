@@ -129,6 +129,24 @@ describe("runProviderScript", () => {
     assert.equal(withSentinel('"use strict" // only', "S;"), '"use strict" // only\nS;');
   });
 
+  it("scans the prologue in linear time on adversarial input", () => {
+    const inputs = [
+      "/**/".repeat(50000),
+      "/*" + " /*".repeat(50000),
+      '"' + '\\"'.repeat(50000),
+      '"a"' + "*//*".repeat(50000),
+      "'use strict'" + " /**/".repeat(50000) + "\nrun();",
+    ];
+    for (const input of inputs) {
+      const started = performance.now();
+      withSentinel(input, "S;");
+      assert.ok(performance.now() - started < 200, `slow on ${input.slice(0, 12)}…`);
+    }
+    assert.equal(withSentinel("/* open", "S;"), "S;/* open");
+    assert.equal(withSentinel("'a' /* open", "S;"), "S;'a' /* open");
+    assert.equal(withSentinel("'it\\'s';\nrun();", "S;"), "'it\\'s';\nS;run();");
+  });
+
   it("reports null when the CSP blocks every strategy", async () => {
     const win = page();
     assert.strictEqual(await runProviderScript(CODE, { window: win }), null);
